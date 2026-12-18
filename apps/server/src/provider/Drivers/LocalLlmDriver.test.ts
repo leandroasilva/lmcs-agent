@@ -1,4 +1,4 @@
-import { expect, it, vi, afterEach } from "vitest";
+import { afterEach, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { LocalLlmDriver, checkLocalLlmStatus } from "./LocalLlmDriver.ts";
 import { BUILT_IN_DRIVERS } from "../builtInDrivers.ts";
