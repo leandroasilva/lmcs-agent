@@ -25,6 +25,7 @@ import { ProviderAdapterRequestError, ProviderAdapterSessionNotFoundError } from
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   chatCompletionStream,
+  type ContentPart,
   type ChatMessage,
   type ToolCall,
 } from "../Drivers/LocalLlm/httpClient.ts";
@@ -122,9 +123,7 @@ export function makeLocalLlmAdapter(
             "sendTurn",
             "Select a model in provider settings or the model picker",
           );
-        const content: Array<
-          { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }
-        > = [{ type: "text", text: input.input }];
+        let content: string | ContentPart[] = input.input;
         for (const attachment of input.attachments ?? []) {
           if (attachment.type !== "image") continue;
           if (
@@ -147,12 +146,15 @@ export function makeLocalLlmAdapter(
           const bytes = yield* attachmentServices.fileSystem
             .readFile(attachmentPath)
             .pipe(Effect.mapError(() => failure("sendTurn", "Failed to read image attachment.")));
-          content.push({
+          const contentParts: ContentPart[] =
+            typeof content === "string" ? [{ type: "text", text: content }] : content;
+          contentParts.push({
             type: "image_url",
             image_url: {
               url: `data:${attachment.mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
             },
           });
+          content = contentParts;
         }
         const turnId = TurnId.make(randomUUID());
         const controller = new AbortController();

@@ -240,9 +240,22 @@ function TailremoteIntegrationSettings({
     setAction("start");
     setChecked(false);
     try {
-      setViewerUrl(await bridge.startTailremote());
+      const url = await bridge.startTailremote();
+      setViewerUrl(url);
+      if (!url) {
+        toastManager.add({
+          type: "error",
+          title: t("settings.connections.tailremote.startFailed"),
+          description: t("settings.connections.tailremote.startFailedDescription"),
+        });
+      }
     } catch {
       setViewerUrl(null);
+      toastManager.add({
+        type: "error",
+        title: t("settings.connections.tailremote.startFailed"),
+        description: t("settings.connections.tailremote.startFailedDescription"),
+      });
     } finally {
       setChecked(true);
       setAction(null);
@@ -256,10 +269,22 @@ function TailremoteIntegrationSettings({
       const stopped = await bridge.stopTailremote();
       if (stopped) setViewerUrl(null);
       else if (bridge.getTailremoteViewerUrl) setViewerUrl(await bridge.getTailremoteViewerUrl());
+      if (!stopped) {
+        toastManager.add({
+          type: "error",
+          title: t("settings.connections.tailremote.stopFailed"),
+          description: t("settings.connections.tailremote.stopFailedDescription"),
+        });
+      }
     } catch {
       if (bridge.getTailremoteViewerUrl) {
         setViewerUrl(await bridge.getTailremoteViewerUrl().catch(() => null));
       }
+      toastManager.add({
+        type: "error",
+        title: t("settings.connections.tailremote.stopFailed"),
+        description: t("settings.connections.tailremote.stopFailedDescription"),
+      });
     } finally {
       setChecked(true);
       setAction(null);

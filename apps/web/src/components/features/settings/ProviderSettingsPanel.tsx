@@ -630,6 +630,7 @@ export function EnvironmentProviderSettings({
   const [refreshingProviderInstanceIds, setRefreshingProviderInstanceIds] = useState<
     ReadonlySet<ProviderInstanceId>
   >(() => new Set());
+  const refreshingProviderInstanceIdsRef = useRef(new Set<ProviderInstanceId>());
   const [isAddInstanceDialogOpen, setIsAddInstanceDialogOpen] = useState(false);
   const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | null>(
     targetInstanceId ?? null,
@@ -698,27 +699,32 @@ export function EnvironmentProviderSettings({
 
   const refreshProviderInstance = useCallback(
     async (instanceId: ProviderInstanceId) => {
-      if (refreshingProviderInstanceIds.has(instanceId)) return;
+      if (refreshingProviderInstanceIdsRef.current.has(instanceId)) return;
+      refreshingProviderInstanceIdsRef.current.add(instanceId);
       setRefreshingProviderInstanceIds((previous) => new Set(previous).add(instanceId));
-      const result = await refreshServerProviders({
-        environmentId,
-        input: { instanceId, refreshModels: true },
-      });
-      setRefreshingProviderInstanceIds((previous) => {
-        const next = new Set(previous);
-        next.delete(instanceId);
-        return next;
-      });
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        console.warn("Failed to check provider connection", {
-          operation: "refresh-provider-connection",
+      try {
+        const result = await refreshServerProviders({
           environmentId,
-          instanceId,
-          ...safeErrorLogAttributes(squashAtomCommandFailure(result)),
+          input: { instanceId, refreshModels: true },
+        });
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          console.warn("Failed to check provider connection", {
+            operation: "refresh-provider-connection",
+            environmentId,
+            instanceId,
+            ...safeErrorLogAttributes(squashAtomCommandFailure(result)),
+          });
+        }
+      } finally {
+        refreshingProviderInstanceIdsRef.current.delete(instanceId);
+        setRefreshingProviderInstanceIds((previous) => {
+          const next = new Set(previous);
+          next.delete(instanceId);
+          return next;
         });
       }
     },
-    [environmentId, refreshProviderInstanceIds, refreshServerProviders],
+    [environmentId, refreshServerProviders],
   );
 
   const runProviderUpdate = useCallback(
