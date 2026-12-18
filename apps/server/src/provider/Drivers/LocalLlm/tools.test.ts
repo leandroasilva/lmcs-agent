@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Temporary filesystem fixtures use Node's test helpers.
 // @effect-diagnostics preferSchemaOverJson:off - Tool arguments are the JSON wire protocol under test.
 import { afterEach, describe, expect, it } from "@effect/vitest";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ToolCall } from "./httpClient.ts";
@@ -29,15 +29,17 @@ afterEach(async () => {
 describe("local agent tools", () => {
   it("reads and writes files in the project", async () => {
     const cwd = await makeDirectory();
-    const write = call("write_file", { path: "notes/result.txt", content: "agent output" });
+    const write = call("write_file", {
+      path: "notes/deep/result.txt",
+      content: "agent output",
+    });
 
-    await mkdir(path.join(cwd, "notes"));
-    expect(await executeAgentTool(write, cwd, signal())).toBe("Wrote notes/result.txt");
-    expect(await readFile(path.join(cwd, "notes/result.txt"), "utf8")).toBe("agent output");
+    expect(await executeAgentTool(write, cwd, signal())).toBe("Wrote notes/deep/result.txt");
+    expect(await readFile(path.join(cwd, "notes/deep/result.txt"), "utf8")).toBe("agent output");
     expect(
-      await executeAgentTool(call("read_file", { path: "notes/result.txt" }), cwd, signal()),
+      await executeAgentTool(call("read_file", { path: "notes/deep/result.txt" }), cwd, signal()),
     ).toBe("agent output");
-    expect(await executeAgentTool(call("list_files", { path: "notes" }), cwd, signal())).toBe(
+    expect(await executeAgentTool(call("list_files", { path: "notes/deep" }), cwd, signal())).toBe(
       "result.txt",
     );
   });

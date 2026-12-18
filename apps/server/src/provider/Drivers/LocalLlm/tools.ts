@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - The tool adapter uses promise-based Node APIs outside Effect.
 import { exec } from "node:child_process";
-import { readFile, writeFile, readdir, realpath } from "node:fs/promises";
+import { mkdir, readFile, writeFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import type { ToolCall, ToolDefinition } from "./httpClient.ts";
 
@@ -25,6 +25,19 @@ const assertInsideProject = (root: string, target: string) => {
   }
   return relative;
 };
+async function ensureParentDirectories(root: string, parent: string): Promise<string> {
+  const relativeParent = assertInsideProject(root, parent);
+  let current = root;
+  for (const segment of relativeParent.split(path.sep).filter(Boolean)) {
+    current = path.join(current, segment);
+    await mkdir(current).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    current = await realpath(current);
+    assertInsideProject(root, current);
+  }
+  return current;
+}
 export const agentTools = [
   definition("read_file", "Read a UTF-8 file in the project.", { path: string }, ["path"]),
   definition("list_files", "List a directory in the project.", { path: string }, ["path"]),
@@ -76,7 +89,8 @@ export async function executeAgentTool(
   assertInsideProject(root, requested);
   const target = await realpath(requested).catch(async (error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT" || call.function.name !== "write_file") throw error;
-    return path.join(await realpath(path.dirname(requested)), path.basename(requested));
+    const parent = await ensureParentDirectories(root, path.dirname(requested));
+    return path.join(parent, path.basename(requested));
   });
   const relative = assertInsideProject(root, target);
   signal.throwIfAborted();
