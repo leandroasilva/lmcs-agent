@@ -7,7 +7,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { createModelCapabilities } from "@lmcstools/core/model";
+import { createModelCapabilities, readCustomModelEntries } from "@lmcstools/core/model";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import { withInstanceIdentity } from "./instanceIdentity.ts";
@@ -21,6 +21,7 @@ import {
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
 import {
   buildServerProvider,
+  providerModelsFromSettings,
   type ProviderProbeResult,
   type ServerProviderDraft,
 } from "../providerSnapshot.ts";
@@ -77,22 +78,19 @@ function localLlmModelsFromConfig(
     }
   }
 
-  if (customModels) {
-    for (const custom of customModels) {
-      const slug = typeof custom === "string" ? custom : custom.slug;
-      const name = typeof custom === "string" ? custom : custom.name || custom.slug;
-      if (!models.some((existing) => existing.slug === slug)) {
-        models.push({
-          slug,
-          name,
-          isCustom: true,
-          capabilities: EMPTY_CAPABILITIES,
-        });
-      }
-    }
-  }
-
-  return models;
+  const customEntries = new Map(
+    readCustomModelEntries(customModels).map((entry) => [entry.slug, entry] as const),
+  );
+  return providerModelsFromSettings(models, customModels ?? [], EMPTY_CAPABILITIES).map((model) => {
+    const custom = customEntries.get(model.slug);
+    if (!custom) return model;
+    return {
+      ...model,
+      ...(custom.name !== custom.slug ? { name: custom.name } : {}),
+      ...(custom.capabilities ? { capabilities: custom.capabilities } : {}),
+      isCustom: true,
+    };
+  });
 }
 
 function buildInitialLocalLlmSnapshot(
