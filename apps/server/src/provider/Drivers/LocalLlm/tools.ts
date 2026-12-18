@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - The tool adapter uses promise-based Node APIs outside Effect.
 import { exec } from "node:child_process";
 import { readFile, writeFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
@@ -17,6 +18,13 @@ const definition = (
   },
 });
 const string = { type: "string" };
+const assertInsideProject = (root: string, target: string) => {
+  const relative = path.relative(root, target);
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error("File path must be inside the project");
+  }
+  return relative;
+};
 export const agentTools = [
   definition("read_file", "Read a UTF-8 file in the project.", { path: string }, ["path"]),
   definition("list_files", "List a directory in the project.", { path: string }, ["path"]),
@@ -65,13 +73,12 @@ export async function executeAgentTool(
   }
   const root = await realpath(cwd);
   const requested = path.resolve(root, required("path"));
+  assertInsideProject(root, requested);
   const target = await realpath(requested).catch(async (error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT" || call.function.name !== "write_file") throw error;
     return path.join(await realpath(path.dirname(requested)), path.basename(requested));
   });
-  const relative = path.relative(root, target);
-  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
-    throw new Error("File path must be inside the project");
+  const relative = assertInsideProject(root, target);
   signal.throwIfAborted();
   switch (call.function.name) {
     case "read_file":
