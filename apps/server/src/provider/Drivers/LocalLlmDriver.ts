@@ -7,6 +7,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as HttpClient from "effect/unstable/http/HttpClient";
 import * as Schema from "effect/Schema";
 import { createModelCapabilities, readCustomModelEntries } from "@lmcstools/core/model";
 
@@ -49,6 +50,7 @@ export type LocalLlmDriverEnv =
   | ServerSettingsService
   | BackgroundPolicy.BackgroundPolicy
   | FileSystem.FileSystem
+  | HttpClient.HttpClient
   | ServerConfig;
 
 const LOCAL_LLM_PRESENTATION = {

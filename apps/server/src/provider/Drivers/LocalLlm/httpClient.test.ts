@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import * as FetchHttpClient from "effect/unstable/http/FetchHttpClient";
+import * as HttpClient from "effect/unstable/http/HttpClient";
 import { chatCompletion, chatCompletionStream, fetchModels } from "./httpClient.ts";
 const config = {
   baseUrl: "http://localhost:8080/v1/",
@@ -9,27 +11,37 @@ const config = {
   apiFormat: "openai" as const,
 };
 afterEach(() => vi.unstubAllGlobals());
+const run = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
+  Effect.runPromise(
+    effect.pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+    ),
+  );
 describe("local API transport", () => {
   it("normalizes /v1 and authenticates model discovery", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ id: "test" }] }));
     vi.stubGlobal("fetch", fetch);
-    expect(await Effect.runPromise(fetchModels(config))).toEqual([{ id: "test" }]);
-    expect(fetch.mock.calls[0]?.[0]).toBe("http://localhost:8080/v1/models");
-    expect(fetch.mock.calls[0]?.[1].headers.Authorization).toBe("Bearer secret");
+    expect(await run(fetchModels(config))).toEqual([{ id: "test" }]);
+    expect(fetch.mock.calls[0]?.[0]).toBeInstanceOf(URL);
+    expect(String(fetch.mock.calls[0]?.[0])).toBe("http://localhost:8080/v1/models");
+    expect(new Headers(fetch.mock.calls[0]?.[1].headers).get("Authorization")).toBe(
+      "Bearer secret",
+    );
   });
   it("discovers models from llama.cpp-style models lists", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(Response.json({ models: [{ name: "local" }] })),
     );
-    expect(await Effect.runPromise(fetchModels(config))).toEqual([{ id: "local" }]);
+    expect(await run(fetchModels(config))).toEqual([{ id: "local" }]);
   });
   it("converts attached image data to Anthropic image blocks", async () => {
     const fetch = vi
       .fn()
       .mockResolvedValue(Response.json({ content: [{ type: "text", text: "ok" }] }));
     vi.stubGlobal("fetch", fetch);
-    await Effect.runPromise(
+    await run(
       chatCompletion(
         { ...config, apiFormat: "anthropic" },
         {
@@ -45,7 +57,7 @@ describe("local API transport", () => {
         },
       ),
     );
-    const body = JSON.parse(fetch.mock.calls[0]?.[1].body);
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1].body));
     expect(body.messages[0].content[1]).toEqual({
       type: "image",
       source: { type: "base64", media_type: "image/png", data: "aGVsbG8=" },
@@ -68,7 +80,7 @@ describe("local API transport", () => {
         ),
       ),
     );
-    const deltas = await Effect.runPromise(
+    const deltas = await run(
       chatCompletionStream(config, { messages: [{ role: "user", content: "hello" }] }).pipe(
         Stream.runCollect,
       ),
@@ -89,7 +101,7 @@ describe("local API transport", () => {
   it("propagates HTTP failures", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("invalid key", { status: 401 })));
     await expect(
-      Effect.runPromise(chatCompletionStream(config, { messages: [] }).pipe(Stream.runDrain)),
+      run(chatCompletionStream(config, { messages: [] }).pipe(Stream.runDrain)),
     ).rejects.toThrow("401");
   });
 });

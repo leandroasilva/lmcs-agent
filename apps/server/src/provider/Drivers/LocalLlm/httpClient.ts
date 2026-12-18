@@ -1,4 +1,7 @@
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/unstable/http/HttpClient";
+import * as HttpClientRequest from "effect/unstable/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/unstable/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -96,11 +99,25 @@ function decodeModelListResponse(value: unknown): ReadonlyArray<ModelInfo> {
 
 const DEFAULT_TIMEOUT_MS = 180_000;
 
-export class ModelListingUnsupportedError extends Error {
+export class ModelListingUnsupportedError extends Schema.TaggedError<ModelListingUnsupportedError>()(
+  "ModelListingUnsupportedError",
+  { message: Schema.String },
+) {
   constructor() {
-    super("The API endpoint does not provide a usable model listing.");
-    this.name = "ModelListingUnsupportedError";
+    super({ message: "The API endpoint does not provide a usable model listing." });
   }
+}
+
+class LocalLlmApiError extends Schema.TaggedError<LocalLlmApiError>()("LocalLlmApiError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+
+function apiRequestError(error: unknown, fallback: string): LocalLlmApiError {
+  return new LocalLlmApiError({
+    message: error instanceof Error ? error.message : fallback,
+    ...(error === undefined ? {} : { cause: error }),
+  });
 }
 
 function buildUrl(baseUrl: string, path: string): string {
@@ -226,56 +243,73 @@ function getEndpointPath(apiFormat: ApiFormat): string {
 
 export function fetchModels(
   config: LocalLlmClientConfig,
-): Effect.Effect<ReadonlyArray<ModelInfo>, Error> {
-  return Effect.tryPromise({
-    try: async () => {
-      const response = await fetch(buildUrl(config.baseUrl, "/v1/models"), {
-        method: "GET",
-        headers: buildHeaders(config.apiKey, config.apiFormat),
-        signal: AbortSignal.timeout(10_000),
+): Effect.Effect<
+  ReadonlyArray<ModelInfo>,
+  LocalLlmApiError | ModelListingUnsupportedError,
+  HttpClient.HttpClient
+> {
+  const request = HttpClientRequest.get(buildUrl(config.baseUrl, "/v1/models"), {
+    signal: AbortSignal.timeout(10_000),
+  }).pipe(HttpClientRequest.setHeaders(buildHeaders(config.apiKey, config.apiFormat)));
+  return Effect.gen(function* () {
+    const httpClient = yield* HttpClient.HttpClient;
+    const response = yield* httpClient
+      .execute(request)
+      .pipe(Effect.mapError((error) => apiRequestError(error, "Failed to fetch models")));
+    if (response.status < 200 || response.status >= 300) {
+      const body = yield* response.text.pipe(Effect.catch(() => Effect.succeed("")));
+      if ([404, 405, 501].includes(response.status))
+        return yield* new ModelListingUnsupportedError();
+      return yield* new LocalLlmApiError({
+        message: `Failed to fetch models (${response.status}): ${body}`,
       });
-      if (!response.ok) {
-        const body = await response.text().catch(() => "");
-        if ([404, 405, 501].includes(response.status)) {
-          throw new ModelListingUnsupportedError();
-        }
-        throw new Error(`Failed to fetch models (${response.status}): ${body}`);
-      }
-      return decodeModelListResponse(await response.json());
-    },
-    catch: (error) => (error instanceof Error ? error : new Error("Failed to fetch models")),
-  }).pipe(Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`));
+    }
+    const value = yield* response.json.pipe(
+      Effect.mapError((error) => apiRequestError(error, "Failed to decode model list")),
+    );
+    try {
+      return decodeModelListResponse(value);
+    } catch (error) {
+      return yield* apiRequestError(error, "Failed to decode model list");
+    }
+  }).pipe(Effect.timeout(`${10_000} millis`));
 }
 
 export function chatCompletion(
   config: LocalLlmClientConfig,
   request: ChatCompletionRequest,
-): Effect.Effect<ChatCompletionResponse, Error> {
+): Effect.Effect<ChatCompletionResponse, LocalLlmApiError, HttpClient.HttpClient> {
   const url = buildUrl(config.baseUrl, getEndpointPath(config.apiFormat));
   const body =
     config.apiFormat === "anthropic"
       ? buildAnthropicBody(config, request)
       : buildOpenAiBody(config, request);
 
-  return Effect.tryPromise({
-    try: () =>
-      fetch(url, {
-        method: "POST",
-        headers: buildHeaders(config.apiKey, config.apiFormat),
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-      }).then(async (response) => {
-        if (!response.ok) {
-          const responseBody = await response.text().catch(() => "");
-          throw new Error(`API request failed (${response.status}): ${responseBody}`);
-        }
-        return response.json() as Promise<Record<string, unknown>>;
-      }),
-    catch: (error) => (error instanceof Error ? error : new Error("API request failed")),
+  const httpRequest = HttpClientRequest.post(url, {
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   }).pipe(
-    Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`),
-    Effect.map((response) => parseCompletionResponse(response, config.apiFormat)),
+    HttpClientRequest.setHeaders(buildHeaders(config.apiKey, config.apiFormat)),
+    HttpClientRequest.bodyJsonUnsafe(body),
   );
+  return Effect.gen(function* () {
+    const httpClient = yield* HttpClient.HttpClient;
+    const response = yield* httpClient
+      .execute(httpRequest)
+      .pipe(Effect.mapError((error) => apiRequestError(error, "API request failed")));
+    if (response.status < 200 || response.status >= 300) {
+      const responseBody = yield* response.text.pipe(Effect.catch(() => Effect.succeed("")));
+      return yield* new LocalLlmApiError({
+        message: `API request failed (${response.status}): ${responseBody}`,
+      });
+    }
+    const value = yield* response.json.pipe(
+      Effect.mapError((error) => apiRequestError(error, "Failed to decode API response")),
+    );
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return yield* new LocalLlmApiError({ message: "API response must be a JSON object" });
+    }
+    return parseCompletionResponse(value as Record<string, unknown>, config.apiFormat);
+  }).pipe(Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`));
 }
 
 function parseCompletionResponse(
@@ -323,56 +357,44 @@ function parseCompletionResponse(
 export function chatCompletionStream(
   config: LocalLlmClientConfig,
   request: ChatCompletionRequest,
-): Stream.Stream<ChatCompletionDelta, Error> {
+): Stream.Stream<ChatCompletionDelta, LocalLlmApiError, HttpClient.HttpClient> {
   const url = buildUrl(config.baseUrl, getEndpointPath(config.apiFormat));
   const body =
     config.apiFormat === "anthropic"
       ? buildAnthropicBody(config, { ...request, stream: true })
       : buildOpenAiBody(config, { ...request, stream: true });
 
-  return Stream.fromAsyncIterable(
-    (async function* () {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-      try {
-        const response = await fetch(url, {
-          method: "POST",
-          headers: buildHeaders(config.apiKey, config.apiFormat),
-          body: JSON.stringify(body),
-          signal: request.signal
-            ? AbortSignal.any([controller.signal, request.signal])
-            : controller.signal,
-        });
-        if (!response.ok)
-          throw new Error(`API request failed (${response.status}): ${await response.text()}`);
-        if (!response.body) throw new Error("Response body is null");
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop() ?? "";
-            if (done && buffer) lines.push(buffer);
-            for (const line of lines) {
-              if (line.trim() === "data: [DONE]") return;
-              yield* parseSseLine(line, config.apiFormat);
-            }
-            if (done) break;
-          }
-          yield { type: "done" } as const;
-        } finally {
-          await reader.cancel().catch(() => undefined);
-          reader.releaseLock();
-        }
-      } finally {
-        controller.abort();
-        clearTimeout(timeoutId);
+  const httpRequest = HttpClientRequest.post(url, {
+    signal: request.signal,
+  }).pipe(
+    HttpClientRequest.setHeaders(buildHeaders(config.apiKey, config.apiFormat)),
+    HttpClientRequest.bodyJsonUnsafe(body),
+  );
+  return Stream.unwrap(
+    Effect.gen(function* () {
+      const httpClient = yield* HttpClient.HttpClient;
+      const response = httpClient.execute(httpRequest).pipe(
+        Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`),
+        Effect.mapError((error) => apiRequestError(error, "API request failed")),
+      );
+      const result = yield* response;
+      if (result.status < 200 || result.status >= 300) {
+        const responseBody = yield* result.text.pipe(Effect.catch(() => Effect.succeed("")));
+        return Stream.fail(
+          new LocalLlmApiError({
+            message: `API request failed (${result.status}): ${responseBody}`,
+          }),
+        );
       }
-    })(),
-    (error) => (error instanceof Error ? error : new Error(String(error))),
+      return HttpClientResponse.stream(Effect.succeed(result)).pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.takeUntil((line) => line.trim() === "data: [DONE]"),
+        Stream.flatMap((line) => Stream.fromIterable(parseSseLine(line, config.apiFormat))),
+        Stream.concat(Stream.succeed({ type: "done" } as const)),
+        Stream.mapError((error) => apiRequestError(error, "API stream failed")),
+      );
+    }),
   );
 }
 

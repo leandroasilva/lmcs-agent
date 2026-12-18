@@ -6,6 +6,7 @@ import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/unstable/http/FetchHttpClient";
 import { LocalLlmSettings, ThreadId, ApprovalRequestId } from "@lmcstools/core";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -80,6 +81,9 @@ it("executes approved tools, sends their results back, and preserves conversatio
           yield* adapter.rollbackThread(threadId, 1);
           expect((yield* adapter.readThread(threadId)).turns).toHaveLength(1);
         }),
+      ).pipe(
+        Effect.provide(FetchHttpClient.layer),
+        Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
       ),
     );
     expect(await readFile(path.join(cwd, "hello.txt"), "utf8")).toBe("hello");
@@ -106,6 +110,9 @@ it("ends a failed request instead of leaving a running turn", async () => {
         expect(events[0]?.payload).toMatchObject({ state: "failed" });
         expect((yield* adapter.listSessions())[0]?.status).toBe("ready");
       }),
+    ).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
     ),
   );
 });
@@ -151,7 +158,11 @@ it("sends image attachments as data URLs to the local model", async () => {
           });
           yield* Fiber.join(completed);
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(
+        Effect.provide(FetchHttpClient.layer),
+        Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+        Effect.provide(NodeServices.layer),
+      ),
     );
 
     const body = JSON.parse(fetch.mock.calls[0]?.[1].body);
