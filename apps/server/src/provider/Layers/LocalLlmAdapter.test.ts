@@ -3,8 +3,10 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import { LocalLlmSettings, ThreadId, ApprovalRequestId } from "@lmcstools/core";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeLocalLlmAdapter } from "./LocalLlmAdapter.ts";
@@ -104,4 +106,58 @@ it("ends a failed request instead of leaving a running turn", async () => {
       }),
     ),
   );
+});
+
+it("sends image attachments as data URLs to the local model", async () => {
+  const attachmentsDir = await mkdtemp(path.join(tmpdir(), "lmcs-local-llm-image-"));
+  const attachmentId = "image-1";
+  await writeFile(path.join(attachmentsDir, `${attachmentId}.png`), Buffer.from("image-bytes"));
+  const fetch = vi.fn().mockResolvedValue(response({ content: "A test image" }));
+  vi.stubGlobal("fetch", fetch);
+
+  try {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const adapter = yield* makeLocalLlmAdapter(config, {
+            attachments: { fileSystem, attachmentsDir },
+          });
+          yield* adapter.startSession({
+            threadId,
+            cwd: attachmentsDir,
+            runtimeMode: "full-access",
+          });
+          const completed = yield* adapter.streamEvents.pipe(
+            Stream.filter((event) => event.type === "turn.completed"),
+            Stream.take(1),
+            Stream.runCollect,
+            Effect.forkChild,
+          );
+          yield* adapter.sendTurn({
+            threadId,
+            input: "Describe this image",
+            attachments: [
+              {
+                type: "image",
+                id: attachmentId,
+                name: "image.png",
+                mimeType: "image/png",
+                sizeBytes: 11,
+              },
+            ],
+          });
+          yield* Fiber.join(completed);
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    );
+
+    const body = JSON.parse(fetch.mock.calls[0]?.[1].body);
+    expect(body.messages.at(-1)?.content).toEqual([
+      { type: "text", text: "Describe this image" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,aW1hZ2UtYnl0ZXM=" } },
+    ]);
+  } finally {
+    await rm(attachmentsDir, { recursive: true, force: true });
+  }
 });

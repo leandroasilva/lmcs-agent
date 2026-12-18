@@ -3034,6 +3034,11 @@
         "stop": "Parar acesso remoto",
         "startFailed": "Não foi possível iniciar o TailRemote",
         "startFailedDescription": "Confirme se o TailRemote está instalado e é compatível com este computador e tente novamente.",
+        "requirements": {
+          "screen-recording": "Permita a gravação de tela para o TailRemote nos ajustes de Privacidade e Segurança do macOS.",
+          "accessibility": "Permita o acesso de Acessibilidade para o TailRemote nos ajustes de Privacidade e Segurança do macOS.",
+          "tailscale-dns": "Ative MagicDNS e certificados HTTPS no console administrativo do Tailscale."
+        },
         "stopFailed": "Não foi possível parar o TailRemote",
         "stopFailedDescription": "O TailRemote ainda pode estar em execução. Verifique o status e tente novamente.",
         "running": "O TailRemote está em execução. Copie o link para usá-lo em outro dispositivo na rede local ou tailnet.",

@@ -44,6 +44,7 @@ import {
   type DesktopSshEnvironmentTarget,
   type DesktopServerExposureState,
   type DesktopWslState,
+  type TailremoteRequirement,
   type EnvironmentId,
   resolveEnvironmentMachineKind,
 } from "@lmcstools/core";
@@ -202,6 +203,7 @@ function TailremoteIntegrationSettings({
 }) {
   const { t } = useTranslation();
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
+  const [requirements, setRequirements] = useState<ReadonlyArray<TailremoteRequirement>>([]);
   const [checked, setChecked] = useState(false);
   const [action, setAction] = useState<"check" | "start" | "stop" | null>(null);
   const { copyToClipboard } = useCopyToClipboard<{ readonly url: string }>({
@@ -227,6 +229,7 @@ function TailremoteIntegrationSettings({
     setChecked(false);
     try {
       setViewerUrl(await bridge.getTailremoteViewerUrl());
+      setRequirements([]);
     } catch {
       setViewerUrl(null);
     } finally {
@@ -240,17 +243,27 @@ function TailremoteIntegrationSettings({
     setAction("start");
     setChecked(false);
     try {
-      const url = await bridge.startTailremote();
+      const result = await bridge.startTailremote();
+      const url = result.viewerUrl;
       setViewerUrl(url);
+      setRequirements(result.requirements);
       if (!url) {
         toastManager.add({
           type: "error",
           title: t("settings.connections.tailremote.startFailed"),
-          description: t("settings.connections.tailremote.startFailedDescription"),
+          description:
+            result.requirements.length > 0
+              ? result.requirements
+                  .map((requirement) =>
+                    t(`settings.connections.tailremote.requirements.${requirement}`),
+                  )
+                  .join(" ")
+              : t("settings.connections.tailremote.startFailedDescription"),
         });
       }
     } catch {
       setViewerUrl(null);
+      setRequirements([]);
       toastManager.add({
         type: "error",
         title: t("settings.connections.tailremote.startFailed"),
@@ -267,8 +280,10 @@ function TailremoteIntegrationSettings({
     setAction("stop");
     try {
       const stopped = await bridge.stopTailremote();
-      if (stopped) setViewerUrl(null);
-      else if (bridge.getTailremoteViewerUrl) setViewerUrl(await bridge.getTailremoteViewerUrl());
+      if (stopped) {
+        setViewerUrl(null);
+        setRequirements([]);
+      } else if (bridge.getTailremoteViewerUrl) setViewerUrl(await bridge.getTailremoteViewerUrl());
       if (!stopped) {
         toastManager.add({
           type: "error",
@@ -299,7 +314,13 @@ function TailremoteIntegrationSettings({
           checked
             ? viewerUrl
               ? t("settings.connections.tailremote.running")
-              : t("settings.connections.tailremote.notRunning")
+              : requirements.length > 0
+                ? requirements
+                    .map((requirement) =>
+                      t(`settings.connections.tailremote.requirements.${requirement}`),
+                    )
+                    .join(" ")
+                : t("settings.connections.tailremote.notRunning")
             : t("settings.connections.tailremote.checkHint")
         }
         control={

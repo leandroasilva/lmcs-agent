@@ -1130,6 +1130,18 @@ export const DesktopPreviewAutomationWaitForInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const TailremoteRequirementSchema = Schema.Literals([
+  "screen-recording",
+  "accessibility",
+  "tailscale-dns",
+]);
+export type TailremoteRequirement = typeof TailremoteRequirementSchema.Type;
+export const TailremoteStartResultSchema = Schema.Struct({
+  viewerUrl: Schema.NullOr(Schema.String),
+  requirements: Schema.Array(TailremoteRequirementSchema),
+});
+export type TailremoteStartResult = typeof TailremoteStartResultSchema.Type;
+
 export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   /** Absolute path of a dropped or picked file; absent on desktop builds predating it. */
@@ -1240,8 +1252,8 @@ export interface DesktopBridge {
   probeRemoteEditors?: () => Promise<readonly EditorId[]>;
   /** Returns the running TailRemote viewer URL on this desktop, when available. */
   getTailremoteViewerUrl?: () => Promise<string | null>;
-  /** Starts the TailRemote host after an explicit user action and returns its viewer URL. */
-  startTailremote?: () => Promise<string | null>;
+  /** Starts the TailRemote host after an explicit user action and reports setup requirements. */
+  startTailremote?: () => Promise<TailremoteStartResult>;
   /** Stops the TailRemote host after an explicit user action. */
   stopTailremote?: () => Promise<boolean>;
   /** Present when the desktop shell can perform an ordered plain-text paste. */

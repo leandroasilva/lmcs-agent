@@ -10,6 +10,7 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   REMOTE_CAPABLE_EDITOR_IDS,
   SystemSettingsPaneSchema,
+  TailremoteStartResultSchema,
   type DesktopEnvironmentBootstrap,
   type PickedThemeFile,
 } from "@lmcstools/core";
@@ -45,6 +46,7 @@ import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { tailremoteRequirementsFromOutput } from "../tailremote.ts";
 import {
   extractDistroFromUncPath,
   resolveWslPickFolderDefaultPath,
@@ -427,14 +429,17 @@ export const getTailremoteViewerUrl = DesktopIpc.makeIpcMethod({
 export const startTailremote = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.START_TAILREMOTE_CHANNEL,
   payload: Schema.Undefined,
-  result: Schema.NullOr(Schema.String),
+  result: TailremoteStartResultSchema,
   handler: Effect.fn("desktop.ipc.window.startTailremote")(function* () {
     const platform = yield* HostProcess.HostProcessPlatform;
     const output = yield* runTailremoteCommand(
       [platform === "linux" ? "up" : "start"],
       Duration.seconds(15),
     );
-    return output === null ? null : resolveTailremoteViewerUrl(output);
+    return {
+      viewerUrl: output === null ? null : resolveTailremoteViewerUrl(output),
+      requirements: output === null ? [] : tailremoteRequirementsFromOutput(output),
+    };
   }),
 });
 
