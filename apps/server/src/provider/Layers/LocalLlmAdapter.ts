@@ -16,6 +16,7 @@ import {
   type ProviderApprovalDecision,
 } from "@lmcstools/core";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -61,12 +62,14 @@ export function makeLocalLlmAdapter(
     const sessions = new Map<ThreadId, SessionContext>();
     const events = yield* Queue.unbounded<ProviderRuntimeEvent>();
     const emit = (event: ProviderRuntimeEvent) => Queue.offer(events, event).pipe(Effect.asVoid);
-    const stamp = (threadId: ThreadId, turnId?: TurnId) => ({
-      eventId: EventId.make(randomUUID()),
-      provider: PROVIDER,
-      threadId,
-      turnId,
-      createdAt: new Date().toISOString(),
+    const stamp = Effect.fnUntraced(function* (threadId: ThreadId, turnId?: TurnId) {
+      return {
+        eventId: EventId.make(randomUUID()),
+        provider: PROVIDER,
+        threadId,
+        turnId,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      };
     });
     const failure = (method: string, detail: string) =>
       new ProviderAdapterRequestError({ provider: PROVIDER, method, detail });
@@ -85,7 +88,7 @@ export function makeLocalLlmAdapter(
             "startSession",
             "This agent cannot resume a session after a server restart. Start a new session.",
           );
-        const now = new Date().toISOString();
+        const now = DateTime.formatIso(yield* DateTime.now);
         const session: ProviderSession = {
           provider: PROVIDER,
           ...(options.instanceId ? { providerInstanceId: options.instanceId } : {}),
@@ -109,7 +112,7 @@ export function makeLocalLlmAdapter(
           pending: new Map(),
           model: input.modelSelection?.model ?? config.model,
         });
-        yield* emit({ ...stamp(input.threadId), type: "session.started", payload: {} });
+        yield* emit({ ...(yield* stamp(input.threadId)), type: "session.started", payload: {} });
         return session;
       });
     const sendTurn: Adapter["sendTurn"] = (input) =>
@@ -166,7 +169,7 @@ export function makeLocalLlmAdapter(
         context.session = { ...context.session, status: "running", activeTurnId: turnId };
         const run = Effect.gen(function* () {
           yield* emit({
-            ...stamp(input.threadId, turnId),
+            ...(yield* stamp(input.threadId, turnId)),
             type: "turn.started",
             payload: { model: context.model },
           });
@@ -191,7 +194,7 @@ export function makeLocalLlmAdapter(
                   if (delta.type === "text" && delta.text) {
                     content += delta.text;
                     yield* emit({
-                      ...stamp(input.threadId, turnId),
+                      ...(yield* stamp(input.threadId, turnId)),
                       type: "content.delta",
                       payload: {
                         streamKind: "assistant_text",
@@ -228,7 +231,7 @@ export function makeLocalLlmAdapter(
             for (const call of toolCalls) {
               const itemId = RuntimeItemId.make(call.id);
               yield* emit({
-                ...stamp(input.threadId, turnId),
+                ...(yield* stamp(input.threadId, turnId)),
                 itemId,
                 type: "item.started",
                 payload: {
@@ -254,7 +257,7 @@ export function makeLocalLlmAdapter(
                   context.pending.set(requestId, answer);
                   const requestType = shell ? "command_execution_approval" : "file_change_approval";
                   yield* emit({
-                    ...stamp(input.threadId, turnId),
+                    ...(yield* stamp(input.threadId, turnId)),
                     requestId,
                     type: "request.opened",
                     payload: {
@@ -266,7 +269,7 @@ export function makeLocalLlmAdapter(
                   const decision = yield* Deferred.await(answer);
                   context.pending.delete(requestId);
                   yield* emit({
-                    ...stamp(input.threadId, turnId),
+                    ...(yield* stamp(input.threadId, turnId)),
                     requestId,
                     type: "request.resolved",
                     payload: { requestType, decision },
@@ -283,7 +286,7 @@ export function makeLocalLlmAdapter(
               }).pipe(Effect.catch((error) => Effect.succeed(error.message)));
               context.messages.push({ role: "tool", toolCallId: call.id, content: result });
               yield* emit({
-                ...stamp(input.threadId, turnId),
+                ...(yield* stamp(input.threadId, turnId)),
                 itemId,
                 type: "item.completed",
                 payload: {
@@ -302,19 +305,23 @@ export function makeLocalLlmAdapter(
         }).pipe(
           Effect.matchEffect({
             onSuccess: () =>
-              emit({
-                ...stamp(input.threadId, turnId),
-                type: "turn.completed",
-                payload: { state: controller.signal.aborted ? "interrupted" : "completed" },
+              Effect.gen(function* () {
+                yield* emit({
+                  ...(yield* stamp(input.threadId, turnId)),
+                  type: "turn.completed",
+                  payload: { state: controller.signal.aborted ? "interrupted" : "completed" },
+                });
               }),
             onFailure: (error) =>
-              emit({
-                ...stamp(input.threadId, turnId),
-                type: "turn.completed",
-                payload: {
-                  state: controller.signal.aborted ? "interrupted" : "failed",
-                  errorMessage: error.message,
-                },
+              Effect.gen(function* () {
+                yield* emit({
+                  ...(yield* stamp(input.threadId, turnId)),
+                  type: "turn.completed",
+                  payload: {
+                    state: controller.signal.aborted ? "interrupted" : "failed",
+                    errorMessage: error.message,
+                  },
+                });
               }),
           }),
           Effect.ensuring(
@@ -341,7 +348,7 @@ export function makeLocalLlmAdapter(
       Effect.gen(function* () {
         yield* interruptTurn(threadId);
         sessions.delete(threadId);
-        yield* emit({ ...stamp(threadId), type: "session.exited", payload: {} });
+        yield* emit({ ...(yield* stamp(threadId)), type: "session.exited", payload: {} });
       });
     const stopAll = () =>
       Effect.forEach([...sessions.keys()], stopSession, { discard: true }).pipe(Effect.ignore);
