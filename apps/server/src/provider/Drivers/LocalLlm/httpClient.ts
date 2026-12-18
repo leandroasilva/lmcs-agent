@@ -1,4 +1,6 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 export type ApiFormat = "openai" | "anthropic";
@@ -70,7 +72,36 @@ export interface ModelInfo {
   readonly object?: string;
 }
 
+const ModelListEntry = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  object: Schema.optional(Schema.String),
+});
+
+const ModelListResponse = Schema.Struct({
+  data: Schema.optional(Schema.Array(ModelListEntry)),
+  models: Schema.optional(Schema.Array(ModelListEntry)),
+});
+
+function decodeModelListResponse(value: unknown): ReadonlyArray<ModelInfo> {
+  const decoded = Schema.decodeUnknownOption(ModelListResponse)(value);
+  if (Option.isNone(decoded)) throw new ModelListingUnsupportedError();
+  const entries = decoded.value.data ?? decoded.value.models;
+  if (entries === undefined) throw new ModelListingUnsupportedError();
+  return entries.flatMap((entry) => {
+    const id = (entry.id ?? entry.name)?.trim();
+    return id ? [{ id, ...(entry.object === undefined ? {} : { object: entry.object }) }] : [];
+  });
+}
+
 const DEFAULT_TIMEOUT_MS = 180_000;
+
+export class ModelListingUnsupportedError extends Error {
+  constructor() {
+    super("The API endpoint does not provide a usable model listing.");
+    this.name = "ModelListingUnsupportedError";
+  }
+}
 
 function buildUrl(baseUrl: string, path: string): string {
   const base = baseUrl.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
@@ -156,9 +187,23 @@ function buildAnthropicBody(
           ],
         };
       }
+      const content =
+        typeof m.content === "string"
+          ? m.content
+          : m.content.map((part) => {
+              if (part.type === "text") return { type: "text", text: part.text };
+              const match = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(
+                part.image_url.url,
+              );
+              if (!match) return { type: "text", text: "[Unsupported image data]" };
+              return {
+                type: "image",
+                source: { type: "base64", media_type: match[1], data: match[2] },
+              };
+            });
       return {
         role: m.role === "tool" ? ("user" as const) : m.role,
-        content: m.content,
+        content,
       };
     }),
   };
@@ -183,23 +228,23 @@ export function fetchModels(
   config: LocalLlmClientConfig,
 ): Effect.Effect<ReadonlyArray<ModelInfo>, Error> {
   return Effect.tryPromise({
-    try: () =>
-      fetch(buildUrl(config.baseUrl, "/v1/models"), {
+    try: async () => {
+      const response = await fetch(buildUrl(config.baseUrl, "/v1/models"), {
         method: "GET",
         headers: buildHeaders(config.apiKey, config.apiFormat),
         signal: AbortSignal.timeout(10_000),
-      }).then(async (response) => {
-        if (!response.ok) {
-          const body = await response.text().catch(() => "");
-          throw new Error(`Failed to fetch models (${response.status}): ${body}`);
+      });
+      if (!response.ok) {
+        const body = await response.text().catch(() => "");
+        if ([404, 405, 501].includes(response.status)) {
+          throw new ModelListingUnsupportedError();
         }
-        return response.json() as Promise<{ data: ModelInfo[] }>;
-      }),
+        throw new Error(`Failed to fetch models (${response.status}): ${body}`);
+      }
+      return decodeModelListResponse(await response.json());
+    },
     catch: (error) => (error instanceof Error ? error : new Error("Failed to fetch models")),
-  }).pipe(
-    Effect.map((result) => result.data),
-    Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`),
-  );
+  }).pipe(Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`));
 }
 
 export function chatCompletion(

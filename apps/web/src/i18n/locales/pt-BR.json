@@ -3022,6 +3022,24 @@
       "bindingCount_other": "{{count}} atalhos"
     },
     "connections": {
+      "tailremote": {
+        "title": "Desktop remoto",
+        "description": "TailRemote",
+        "checkHint": "Verifique se o TailRemote já está em execução neste computador. O LMCS não vai instalá-lo nem iniciá-lo.",
+        "checking": "Verificando…",
+        "check": "Verificar TailRemote",
+        "starting": "Iniciando…",
+        "start": "Iniciar acesso remoto",
+        "stopping": "Parando…",
+        "stop": "Parar acesso remoto",
+        "running": "O TailRemote está em execução. Copie o link para usá-lo em outro dispositivo na rede local ou tailnet.",
+        "notRunning": "O TailRemote não foi encontrado ou não está em execução. Instale-o para habilitar o acesso remoto.",
+        "copyLink": "Copiar link de acesso",
+        "openViewer": "Abrir visualizador",
+        "copied": "Link do TailRemote copiado",
+        "copiedDescription": "Abra o link em um navegador de um dispositivo que tenha acesso a este computador.",
+        "copyFailed": "Não foi possível copiar o link do TailRemote"
+      },
       "serverLabel": "servidor {{label}}",
       "serverFallback": "servidor",
       "thisMachine": "Esta máquina",

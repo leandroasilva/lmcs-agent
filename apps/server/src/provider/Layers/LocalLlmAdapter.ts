@@ -1,4 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import { randomUUID } from "node:crypto";
+import { Buffer } from "node:buffer";
 import {
   DEFAULT_RUNTIME_MODE,
   EventId,
@@ -18,7 +20,9 @@ import * as Deferred from "effect/Deferred";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Scope from "effect/Scope";
+import * as FileSystem from "effect/FileSystem";
 import { ProviderAdapterRequestError, ProviderAdapterSessionNotFoundError } from "../Errors.ts";
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   chatCompletionStream,
   type ChatMessage,
@@ -43,7 +47,13 @@ interface SessionContext {
 
 export function makeLocalLlmAdapter(
   config: LocalLlmSettings,
-  options: { readonly instanceId?: ProviderInstanceId } = {},
+  options: {
+    readonly instanceId?: ProviderInstanceId;
+    readonly attachments?: {
+      readonly fileSystem: FileSystem.FileSystem;
+      readonly attachmentsDir: string;
+    };
+  } = {},
 ) {
   return Effect.gen(function* () {
     const scope = yield* Scope.Scope;
@@ -106,24 +116,51 @@ export function makeLocalLlmAdapter(
         const context = yield* getSession(input.threadId);
         if (context.active) return yield* failure("sendTurn", "A turn is already running");
         if (!input.input) return yield* failure("sendTurn", "A text prompt is required");
-        if (input.attachments?.length)
-          return yield* failure(
-            "sendTurn",
-            "This agent currently supports text and project files; attachments are not supported",
-          );
         context.model = input.modelSelection?.model ?? context.model;
         if (!context.model)
           return yield* failure(
             "sendTurn",
             "Select a model in provider settings or the model picker",
           );
+        const content: Array<
+          { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }
+        > = [{ type: "text", text: input.input }];
+        for (const attachment of input.attachments ?? []) {
+          if (attachment.type !== "image") continue;
+          if (
+            !["image/jpeg", "image/png", "image/gif", "image/webp"].includes(attachment.mimeType)
+          ) {
+            return yield* failure(
+              "sendTurn",
+              `Unsupported image attachment type '${attachment.mimeType}'.`,
+            );
+          }
+          const attachmentServices = options.attachments;
+          if (!attachmentServices)
+            return yield* failure("sendTurn", "Image attachments are unavailable in this runtime.");
+          const attachmentPath = resolveAttachmentPath({
+            attachmentsDir: attachmentServices.attachmentsDir,
+            attachment,
+          });
+          if (!attachmentPath)
+            return yield* failure("sendTurn", `Invalid attachment id '${attachment.id}'.`);
+          const bytes = yield* attachmentServices.fileSystem
+            .readFile(attachmentPath)
+            .pipe(Effect.mapError(() => failure("sendTurn", "Failed to read image attachment.")));
+          content.push({
+            type: "image_url",
+            image_url: {
+              url: `data:${attachment.mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
+            },
+          });
+        }
         const turnId = TurnId.make(randomUUID());
         const controller = new AbortController();
         const finished = yield* Deferred.make<void>();
         context.active = { id: turnId, controller, finished };
         const turn = { id: turnId, items: [] as unknown[], messageStart: context.messages.length };
         context.turns.push(turn);
-        context.messages.push({ role: "user", content: input.input });
+        context.messages.push({ role: "user", content });
         context.session = { ...context.session, status: "running", activeTurnId: turnId };
         const run = Effect.gen(function* () {
           yield* emit({

@@ -6,6 +6,7 @@ import {
 } from "@lmcstools/core";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import { createModelCapabilities, readCustomModelEntries } from "@lmcstools/core/model";
 
@@ -31,15 +32,24 @@ import {
   type ProviderSnapshotSettings,
 } from "../providerUpdateSettings.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { ServerConfig } from "../../config.ts";
 import { makeLocalLlmTextGeneration } from "./LocalLlm/textGeneration.ts";
-import { fetchModels, type LocalLlmClientConfig } from "./LocalLlm/httpClient.ts";
+import {
+  fetchModels,
+  ModelListingUnsupportedError,
+  type LocalLlmClientConfig,
+} from "./LocalLlm/httpClient.ts";
 import { makeLocalLlmAdapter } from "../Layers/LocalLlmAdapter.ts";
 
 const decodeLocalLlmSettings = Schema.decodeSync(LocalLlmSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("localLlm");
 
-export type LocalLlmDriverEnv = ServerSettingsService | BackgroundPolicy.BackgroundPolicy;
+export type LocalLlmDriverEnv =
+  | ServerSettingsService
+  | BackgroundPolicy.BackgroundPolicy
+  | FileSystem.FileSystem
+  | ServerConfig;
 
 const LOCAL_LLM_PRESENTATION = {
   displayName: "LMCS Agent (Local / API)",
@@ -193,9 +203,14 @@ export function checkLocalLlmStatus(
           probe: {
             installed: true,
             version: null,
-            status: "error",
+            status: error instanceof ModelListingUnsupportedError ? "warning" : "error",
             auth: { status: "unknown" },
-            message: error.message,
+            message:
+              error instanceof ModelListingUnsupportedError
+                ? config.model.length > 0 || (settings.customModels?.length ?? 0) > 0
+                  ? "Model listing is unavailable; configured models remain selectable."
+                  : "Model listing is unavailable; configure a model name to use this endpoint."
+                : error.message,
           } satisfies ProviderProbeResult,
         }),
       }),
@@ -222,6 +237,8 @@ export const LocalLlmDriver: ProviderDriver<LocalLlmSettings, LocalLlmDriverEnv>
   create: ({ instanceId, displayName, accentColor, enabled, config }) =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverConfig = yield* ServerConfig;
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,
@@ -246,7 +263,13 @@ export const LocalLlmDriver: ProviderDriver<LocalLlmSettings, LocalLlmDriverEnv>
         apiFormat: effectiveConfig.apiFormat,
       };
 
-      const adapter = yield* makeLocalLlmAdapter(effectiveConfig, { instanceId });
+      const adapter = yield* makeLocalLlmAdapter(effectiveConfig, {
+        instanceId,
+        attachments: {
+          fileSystem,
+          attachmentsDir: serverConfig.attachmentsDir,
+        },
+      });
 
       const textGeneration = makeLocalLlmTextGeneration(effectiveConfig);
 

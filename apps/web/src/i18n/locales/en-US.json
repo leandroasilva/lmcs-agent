@@ -3022,6 +3022,24 @@
       "bindingCount_other": "{{count}} bindings"
     },
     "connections": {
+      "tailremote": {
+        "title": "Remote desktop",
+        "description": "TailRemote",
+        "checkHint": "Check whether TailRemote is already running on this computer. LMCS will not install or start it.",
+        "checking": "Checking…",
+        "check": "Check TailRemote",
+        "starting": "Starting…",
+        "start": "Start remote access",
+        "stopping": "Stopping…",
+        "stop": "Stop remote access",
+        "running": "TailRemote is running. Copy the viewer link to use it from another device on your LAN or tailnet.",
+        "notRunning": "TailRemote was not found or is not running. Install it to enable remote access.",
+        "copyLink": "Copy viewer link",
+        "openViewer": "Open viewer",
+        "copied": "TailRemote link copied",
+        "copiedDescription": "Open the link in a browser on a device that can reach this computer.",
+        "copyFailed": "Could not copy TailRemote link"
+      },
       "serverLabel": "{{label}} server",
       "serverFallback": "server",
       "thisMachine": "This machine",

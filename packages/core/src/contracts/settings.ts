@@ -958,7 +958,13 @@ export const LocalLlmSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "API Format",
         description: "Request format: OpenAI Chat Completions or Anthropic Messages.",
-        providerSettingsForm: { control: "select" },
+        providerSettingsForm: {
+          control: "select",
+          options: [
+            { value: "openai", label: "OpenAI-compatible" },
+            { value: "anthropic", label: "Anthropic Messages" },
+          ],
+        },
       }),
     ),
     command: TrimmedString.pipe(

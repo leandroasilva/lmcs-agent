@@ -1238,6 +1238,12 @@ export interface DesktopBridge {
    * builds lack it; callers fall back to VS Code only.
    */
   probeRemoteEditors?: () => Promise<readonly EditorId[]>;
+  /** Returns the running TailRemote viewer URL on this desktop, when available. */
+  getTailremoteViewerUrl?: () => Promise<string | null>;
+  /** Starts the TailRemote host after an explicit user action and returns its viewer URL. */
+  startTailremote?: () => Promise<string | null>;
+  /** Stops the TailRemote host after an explicit user action. */
+  stopTailremote?: () => Promise<boolean>;
   /** Present when the desktop shell can perform an ordered plain-text paste. */
   pasteAsText?: () => Promise<void>;
   onMenuAction: (listener: (action: string) => void) => () => void;

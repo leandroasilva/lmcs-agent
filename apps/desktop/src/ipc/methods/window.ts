@@ -15,6 +15,7 @@ import {
 } from "@lmcstools/core";
 import { WORKSPACE_IMAGE_PREVIEW_EXTENSIONS } from "@lmcstools/core/filePreview";
 import { resolveEditorCommand } from "@lmcstools/core/editor";
+import * as Shell from "@lmcstools/core/shell";
 import * as HostProcess from "@lmcstools/core/hostProcess";
 import * as NodeOS from "node:os";
 import * as FileSystem from "effect/FileSystem";
@@ -36,6 +37,10 @@ import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as Electron from "electron";
+import * as Duration from "effect/Duration";
+import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/unstable/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
 import * as IpcChannels from "../channels.ts";
@@ -61,6 +66,68 @@ function toWebSocketBaseUrl(httpBaseUrl: URL): string {
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return url.href;
 }
+
+function resolveTailremoteViewerUrl(output: string): string | null {
+  const value = output
+    .split(/\r?\n/u)
+    .map((line) => /^\s*URL:\s*(\S+)\s*$/iu.exec(line)?.[1])
+    .find((candidate) => candidate !== undefined);
+  if (!value || value.length > 4_096) return null;
+  try {
+    const url = new URL(value);
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password)
+      return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+const resolveTailremoteCommand = Effect.fn("desktop.resolveTailremoteCommand")(function* () {
+  const env = yield* HostProcess.HostProcessEnvironment;
+  const onPath = yield* Shell.resolveCommandPath("tailremote", { env }).pipe(Effect.option);
+  if (Option.isSome(onPath)) return Option.some(onPath.value);
+
+  if ((yield* HostProcess.HostProcessPlatform) !== "darwin") return Option.none<string>();
+  const path = yield* Path.Path;
+  const home = env.HOME ?? NodeOS.homedir();
+  for (const root of [path.join(home, "Applications"), "/Applications"]) {
+    const candidate = path.join(root, "TailRemote.app/Contents/MacOS/TailRemote");
+    if (yield* Shell.isCommandAvailable(candidate, { env })) return Option.some(candidate);
+  }
+  return Option.none<string>();
+});
+
+const runTailremoteCommand = Effect.fn("desktop.runTailremoteCommand")(function* (
+  args: ReadonlyArray<string>,
+  timeout: Duration.Duration,
+) {
+  const command = yield* resolveTailremoteCommand();
+  if (Option.isNone(command)) return null;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(command.value, args, {
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "ignore",
+          killSignal: "SIGTERM",
+          forceKillAfter: Duration.seconds(1),
+        }),
+      );
+      const [stdout, exitCode] = yield* Effect.all(
+        [handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode],
+        { concurrency: "unbounded" },
+      );
+      return Number(exitCode) === 0 ? stdout : null;
+    }).pipe(
+      Effect.timeoutOption(timeout),
+      Effect.map(Option.getOrNull),
+      Effect.orElseSucceed(() => null),
+    ),
+  );
+});
 
 export const getAppBranding = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_APP_BRANDING_CHANNEL,
@@ -344,6 +411,40 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
       }
     }
     return available;
+  }),
+});
+
+export const getTailremoteViewerUrl = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.GET_TAILREMOTE_VIEWER_URL_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.NullOr(Schema.String),
+  handler: Effect.fn("desktop.ipc.window.getTailremoteViewerUrl")(function* () {
+    const output = yield* runTailremoteCommand(["status"], Duration.seconds(3));
+    return output === null ? null : resolveTailremoteViewerUrl(output);
+  }),
+});
+
+export const startTailremote = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.START_TAILREMOTE_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.NullOr(Schema.String),
+  handler: Effect.fn("desktop.ipc.window.startTailremote")(function* () {
+    const platform = yield* HostProcess.HostProcessPlatform;
+    const output = yield* runTailremoteCommand(
+      [platform === "linux" ? "up" : "start"],
+      Duration.seconds(15),
+    );
+    return output === null ? null : resolveTailremoteViewerUrl(output);
+  }),
+});
+
+export const stopTailremote = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.STOP_TAILREMOTE_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.stopTailremote")(function* () {
+    const output = yield* runTailremoteCommand(["stop"], Duration.seconds(10));
+    return output !== null;
   }),
 });
 

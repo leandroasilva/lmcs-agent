@@ -113,6 +113,23 @@ tailscale serve --https=443 off
 If that port is already in use, choose another with
 `--tailscale-serve-port`. See `t3 pair --help` for other pairing options.
 
+### Remote desktop with TailRemote
+
+TailRemote shares and controls the host's desktop separately from LMCS Code. Install it using
+the [official TailRemote instructions](https://github.com/LewisOrton/tailremote). On macOS, grant
+its screen recording and accessibility permissions when prompted.
+
+In the LMCS desktop app, open **Settings → Connections → Remote desktop**. Choose
+**Start remote access** to start the TailRemote host, then copy the viewer link and open it in a
+browser on the device you want to use. That device must be on the same LAN or tailnet; TailRemote
+does not relay desktop video through LMCS. Choose **Stop remote access** when you are finished.
+The **Open viewer** button opens the link on the current computer.
+
+LMCS uses the installed TailRemote CLI to check, start, or stop the host when you choose the
+corresponding action. It does not install or configure TailRemote. Enabling TailRemote's Tailscale
+mode requires HTTPS certificates in the Tailscale admin console; network rules may need to allow
+TCP port 7443 and peer-to-peer UDP traffic.
+
 ### Browsers outside your network
 
 A browser that cannot reach your server's LAN address needs an HTTPS endpoint,
