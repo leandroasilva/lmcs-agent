@@ -60,6 +60,7 @@ export function makeLocalLlmAdapter(
 ) {
   return Effect.gen(function* () {
     const scope = yield* Scope.Scope;
+    const httpClient = yield* HttpClient.HttpClient;
     const sessions = new Map<ThreadId, SessionContext>();
     const events = yield* Queue.unbounded<ProviderRuntimeEvent>();
     const emit = (event: ProviderRuntimeEvent) => Queue.offer(events, event).pipe(Effect.asVoid);
@@ -186,6 +187,7 @@ export function makeLocalLlmAdapter(
                   )
                 : agentTools;
             yield* chatCompletionStream(
+              httpClient,
               { ...config, model: context.model },
               { messages: context.messages, tools, signal: controller.signal },
             ).pipe(

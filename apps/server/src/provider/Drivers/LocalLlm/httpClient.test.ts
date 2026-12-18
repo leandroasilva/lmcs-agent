@@ -11,9 +11,12 @@ const config = {
   apiFormat: "openai" as const,
 };
 afterEach(() => vi.unstubAllGlobals());
-const run = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
+const run = <A, E>(program: (httpClient: HttpClient.HttpClient) => Effect.Effect<A, E>) =>
   Effect.runPromise(
-    effect.pipe(
+    Effect.gen(function* () {
+      const httpClient = yield* HttpClient.HttpClient;
+      return yield* program(httpClient);
+    }).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
     ),
@@ -22,7 +25,7 @@ describe("local API transport", () => {
   it("normalizes /v1 and authenticates model discovery", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ id: "test" }] }));
     vi.stubGlobal("fetch", fetch);
-    expect(await run(fetchModels(config))).toEqual([{ id: "test" }]);
+    expect(await run((httpClient) => fetchModels(httpClient, config))).toEqual([{ id: "test" }]);
     expect(fetch.mock.calls[0]?.[0]).toBeInstanceOf(URL);
     expect(String(fetch.mock.calls[0]?.[0])).toBe("http://localhost:8080/v1/models");
     expect(new Headers(fetch.mock.calls[0]?.[1].headers).get("Authorization")).toBe(
@@ -34,15 +37,16 @@ describe("local API transport", () => {
       "fetch",
       vi.fn().mockResolvedValue(Response.json({ models: [{ name: "local" }] })),
     );
-    expect(await run(fetchModels(config))).toEqual([{ id: "local" }]);
+    expect(await run((httpClient) => fetchModels(httpClient, config))).toEqual([{ id: "local" }]);
   });
   it("converts attached image data to Anthropic image blocks", async () => {
     const fetch = vi
       .fn()
       .mockResolvedValue(Response.json({ content: [{ type: "text", text: "ok" }] }));
     vi.stubGlobal("fetch", fetch);
-    await run(
+    await run((httpClient) =>
       chatCompletion(
+        httpClient,
         { ...config, apiFormat: "anthropic" },
         {
           messages: [
@@ -80,10 +84,10 @@ describe("local API transport", () => {
         ),
       ),
     );
-    const deltas = await run(
-      chatCompletionStream(config, { messages: [{ role: "user", content: "hello" }] }).pipe(
-        Stream.runCollect,
-      ),
+    const deltas = await run((httpClient) =>
+      chatCompletionStream(httpClient, config, {
+        messages: [{ role: "user", content: "hello" }],
+      }).pipe(Stream.runCollect),
     );
     expect(
       deltas
@@ -101,7 +105,9 @@ describe("local API transport", () => {
   it("propagates HTTP failures", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("invalid key", { status: 401 })));
     await expect(
-      run(chatCompletionStream(config, { messages: [] }).pipe(Stream.runDrain)),
+      run((httpClient) =>
+        chatCompletionStream(httpClient, config, { messages: [] }).pipe(Stream.runDrain),
+      ),
     ).rejects.toThrow("401");
   });
 });

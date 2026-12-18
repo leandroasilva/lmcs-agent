@@ -167,6 +167,7 @@ function buildInitialLocalLlmSnapshot(
 }
 
 export function checkLocalLlmStatus(
+  httpClient: HttpClient.HttpClient,
   config: LocalLlmClientConfig,
   settings: LocalLlmSettings,
 ): Effect.Effect<ServerProviderDraft> {
@@ -189,7 +190,7 @@ export function checkLocalLlmStatus(
       });
     }
 
-    const result = yield* fetchModels(config).pipe(
+    const result = yield* fetchModels(httpClient, config).pipe(
       Effect.match({
         onSuccess: (models) => ({
           models,
@@ -205,14 +206,13 @@ export function checkLocalLlmStatus(
           probe: {
             installed: true,
             version: null,
-            status: error instanceof ModelListingUnsupportedError ? "warning" : "error",
+            status: Schema.is(ModelListingUnsupportedError)(error) ? "warning" : "error",
             auth: { status: "unknown" },
-            message:
-              error instanceof ModelListingUnsupportedError
-                ? config.model.length > 0 || (settings.customModels?.length ?? 0) > 0
-                  ? "Model listing is unavailable; configured models remain selectable."
-                  : "Model listing is unavailable; configure a model name to use this endpoint."
-                : error.message,
+            message: Schema.is(ModelListingUnsupportedError)(error)
+              ? config.model.length > 0 || (settings.customModels?.length ?? 0) > 0
+                ? "Model listing is unavailable; configured models remain selectable."
+                : "Model listing is unavailable; configure a model name to use this endpoint."
+              : String(error),
           } satisfies ProviderProbeResult,
         }),
       }),
@@ -240,6 +240,7 @@ export const LocalLlmDriver: ProviderDriver<LocalLlmSettings, LocalLlmDriverEnv>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsService;
       const fileSystem = yield* FileSystem.FileSystem;
+      const httpClient = yield* HttpClient.HttpClient;
       const serverConfig = yield* ServerConfig;
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
@@ -273,7 +274,7 @@ export const LocalLlmDriver: ProviderDriver<LocalLlmSettings, LocalLlmDriverEnv>
         },
       });
 
-      const textGeneration = makeLocalLlmTextGeneration(effectiveConfig);
+      const textGeneration = makeLocalLlmTextGeneration(effectiveConfig, httpClient);
 
       const snapshotSettings = makeProviderSnapshotSettingsSource(effectiveConfig, serverSettings);
 
@@ -291,7 +292,7 @@ export const LocalLlmDriver: ProviderDriver<LocalLlmSettings, LocalLlmDriverEnv>
           haveSettingsChanged: haveProviderSnapshotSettingsChanged,
           initialSnapshot: () =>
             buildInitialLocalLlmSnapshot(effectiveConfig).pipe(Effect.map(stampIdentity)),
-          checkProvider: checkLocalLlmStatus(clientConfig, effectiveConfig).pipe(
+          checkProvider: checkLocalLlmStatus(httpClient, clientConfig, effectiveConfig).pipe(
             Effect.map(stampIdentity),
           ),
           enrichSnapshot: ({ snapshot: current, publishSnapshot }) => publishSnapshot(current),
