@@ -34,10 +34,20 @@ export function buildHomeListFilterMenu(props: {
   readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKey: string | null;
+  readonly attentionTitle: string;
+  readonly attentionOnly: boolean;
+  readonly onToggleAttention: () => void;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
 }): HomeListFilterMenu {
-  const items: Array<HomeListFilterMenuAction | HomeListFilterMenuSubmenu> = [];
+  const items: Array<HomeListFilterMenuAction | HomeListFilterMenuSubmenu> = [
+    {
+      type: "action",
+      title: props.attentionTitle,
+      state: props.attentionOnly ? "on" : "off",
+      onPress: props.onToggleAttention,
+    },
+  ];
 
   items.push({
     type: "submenu",

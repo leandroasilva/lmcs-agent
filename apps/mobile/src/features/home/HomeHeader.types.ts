@@ -12,6 +12,7 @@ export interface HomeHeaderProps {
   readonly searchQuery: string;
   readonly attentionOnly: boolean;
   readonly attentionCount: number;
+  readonly attentionLabel: string;
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKey: string | null;
   readonly onSearchQueryChange: (query: string) => void;
