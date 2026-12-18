@@ -627,6 +627,9 @@ export function EnvironmentProviderSettings({
     reportFailure: false,
   });
   const [isRefreshingProviders, setIsRefreshingProviders] = useState(false);
+  const [refreshingProviderInstanceIds, setRefreshingProviderInstanceIds] = useState<
+    ReadonlySet<ProviderInstanceId>
+  >(() => new Set());
   const [isAddInstanceDialogOpen, setIsAddInstanceDialogOpen] = useState(false);
   const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | null>(
     targetInstanceId ?? null,
@@ -692,6 +695,31 @@ export function EnvironmentProviderSettings({
       }
     })();
   }, [environmentId, refreshServerProviders]);
+
+  const refreshProviderInstance = useCallback(
+    async (instanceId: ProviderInstanceId) => {
+      if (refreshingProviderInstanceIds.has(instanceId)) return;
+      setRefreshingProviderInstanceIds((previous) => new Set(previous).add(instanceId));
+      const result = await refreshServerProviders({
+        environmentId,
+        input: { instanceId, refreshModels: true },
+      });
+      setRefreshingProviderInstanceIds((previous) => {
+        const next = new Set(previous);
+        next.delete(instanceId);
+        return next;
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        console.warn("Failed to check provider connection", {
+          operation: "refresh-provider-connection",
+          environmentId,
+          instanceId,
+          ...safeErrorLogAttributes(squashAtomCommandFailure(result)),
+        });
+      }
+    },
+    [environmentId, refreshProviderInstanceIds, refreshServerProviders],
+  );
 
   const runProviderUpdate = useCallback(
     async (
@@ -981,6 +1009,8 @@ export function EnvironmentProviderSettings({
               : undefined,
           );
         }}
+        onTestConnection={() => void refreshProviderInstance(row.instanceId)}
+        isTestingConnection={refreshingProviderInstanceIds.has(row.instanceId)}
         onDelete={
           mode === "editor" && !row.isDefault
             ? () => deleteProviderInstance(row.instanceId)

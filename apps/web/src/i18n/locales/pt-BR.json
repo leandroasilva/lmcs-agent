@@ -1964,6 +1964,10 @@
         }
       },
       "instance": {
+        "connectionCheckTitle": "Conexão",
+        "connectionCheckDescription": "Verifique este endpoint e atualize os modelos disponíveis.",
+        "testConnection": "Testar conexão",
+        "testingConnection": "Verificando conexão…",
         "email": {
           "toggleAria": "Alternar visibilidade do e-mail da conta",
           "revealTooltip": "Clique para revelar o e-mail",

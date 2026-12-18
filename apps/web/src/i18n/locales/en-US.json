@@ -1964,6 +1964,10 @@
         }
       },
       "instance": {
+        "connectionCheckTitle": "Connection",
+        "connectionCheckDescription": "Check this endpoint and refresh its available models.",
+        "testConnection": "Test connection",
+        "testingConnection": "Checking connection…",
         "email": {
           "toggleAria": "Toggle account email visibility",
           "revealTooltip": "Click to reveal email",
