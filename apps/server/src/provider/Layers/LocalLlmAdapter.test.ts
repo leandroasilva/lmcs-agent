@@ -1,4 +1,6 @@
-import { afterEach, expect, it, vi } from "vitest";
+// @effect-diagnostics nodeBuiltinImport:off - Test fixtures use temporary Node filesystem helpers.
+// @effect-diagnostics preferSchemaOverJson:off - The provider's wire body is JSON under test.
+import { afterEach, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
