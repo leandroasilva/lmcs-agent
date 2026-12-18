@@ -16,7 +16,12 @@ import {
 import { SortableContext, useSortable } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
-import { canSnooze, effectiveSnoozed, threadWokeAt } from "@lmcstools/client/state/thread-settled";
+import {
+  canSnooze,
+  effectiveSnoozed,
+  threadNeedsAttention,
+  threadWokeAt,
+} from "@lmcstools/client/state/thread-settled";
 import { resolveSettledThreadTimestamp } from "@lmcstools/client/state/thread-sort";
 import {
   threadSearchMatchKey,
@@ -2676,14 +2681,7 @@ export default function Sidebar() {
     [threadSearch.matches],
   );
   const attentionThreads = useMemo(
-    () =>
-      searchableThreads.filter(
-        (thread) =>
-          thread.hasPendingApprovals ||
-          thread.hasPendingUserInput ||
-          thread.hasActionableProposedPlan ||
-          thread.session?.status === "error",
-      ),
+    () => searchableThreads.filter(threadNeedsAttention),
     [searchableThreads],
   );
   const threadSearchResults = useMemo(
@@ -4657,6 +4655,7 @@ export default function Sidebar() {
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+              attentionLabel={t("sidebar.needsYou")}
               attentionCount={attentionThreads.length}
               attentionActive={attentionFilterActive}
               onToggleAttention={() => {

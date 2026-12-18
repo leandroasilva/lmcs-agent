@@ -17,6 +17,7 @@ import { AndroidHomeFabLayout } from "./AndroidHomeFab";
 import { HomeScreen } from "./HomeScreen";
 import { HomeHeader } from "./HomeHeader";
 import { useHomeListOptions } from "./home-list-options";
+import { threadNeedsAttention } from "@lmcstools/client/state/thread-settled";
 import { useHomeThreadSelection } from "./home-thread-navigation";
 import { buildHomeProjectScopes } from "./homeThreadList";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
@@ -34,6 +35,7 @@ export function HomeRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   const navigation = useNavigation();
   const [searchQuery, setSearchQuery] = useState("");
+  const [attentionOnly, setAttentionOnly] = useState(false);
   const handleSelectThread = useHomeThreadSelection();
 
   useEffect(() => {
@@ -93,6 +95,36 @@ export function HomeRouteScreen() {
       })),
     [listOptions.projectGroupingMode, projects, selectedEnvironmentId],
   );
+  const attentionCount = useMemo(() => {
+    const selectedScope = projectFilterOptions.find((scope) => scope.key === selectedProjectKey);
+    const scopedProjectKeys =
+      selectedScope === undefined
+        ? null
+        : new Set(
+            buildHomeProjectScopes({
+              projects,
+              environmentId: selectedEnvironmentId,
+              projectGroupingMode: listOptions.projectGroupingMode,
+            })
+              .find((scope) => scope.key === selectedScope.key)
+              ?.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`) ?? [],
+          );
+    return threads.filter(
+      (thread) =>
+        thread.archivedAt === null &&
+        (selectedEnvironmentId === null || thread.environmentId === selectedEnvironmentId) &&
+        (scopedProjectKeys === null ||
+          scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)) &&
+        threadNeedsAttention(thread),
+    ).length;
+  }, [
+    listOptions.projectGroupingMode,
+    projectFilterOptions,
+    projects,
+    selectedEnvironmentId,
+    selectedProjectKey,
+    threads,
+  ]);
   useEffect(() => {
     if (
       selectedProjectKey !== null &&
@@ -170,6 +202,9 @@ export function HomeRouteScreen() {
           environments={environments}
           projects={projectFilterOptions}
           searchQuery={searchQuery}
+          attentionOnly={attentionOnly}
+          attentionCount={attentionCount}
+          onToggleAttention={() => setAttentionOnly((value) => !value)}
           selectedEnvironmentId={selectedEnvironmentId}
           selectedProjectKey={selectedProjectKey}
           onEnvironmentChange={setSelectedEnvironmentId}
@@ -251,6 +286,7 @@ export function HomeRouteScreen() {
           projectSortOrder={listOptions.projectSortOrder}
           savedConnectionsById={savedConnectionsById}
           searchQuery={searchQuery}
+          attentionOnly={attentionOnly}
           selectedEnvironmentId={selectedEnvironmentId}
           selectedProjectKey={selectedProjectKey}
           threads={threads}

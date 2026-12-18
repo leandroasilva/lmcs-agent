@@ -47,6 +47,7 @@ export interface SidebarThreadHeaderProps {
   searchResultCount: number;
   activeSearchResultIndex: number;
   onClearSearch: () => void;
+  attentionLabel: string;
   attentionCount: number;
   attentionActive: boolean;
   onToggleAttention: () => void;
@@ -70,6 +71,7 @@ export function SidebarThreadHeader({
   searchResultCount,
   activeSearchResultIndex,
   onClearSearch,
+  attentionLabel,
   attentionCount,
   attentionActive,
   onToggleAttention,
@@ -131,10 +133,10 @@ export function SidebarThreadHeader({
         size="icon-micro"
         variant={attentionActive ? "secondary" : "ghost-muted"}
         className="relative shrink-0"
-        aria-label={`Needs you (${attentionCount})`}
+        aria-label={`${attentionLabel} (${attentionCount})`}
         aria-pressed={attentionActive}
         onClick={onToggleAttention}
-        title={`Needs you (${attentionCount})`}
+        title={`${attentionLabel} (${attentionCount})`}
       >
         <BellDotIcon className="size-3.5" />
         {attentionCount > 0 && (

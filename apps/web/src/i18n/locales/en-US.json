@@ -155,6 +155,7 @@
     }
   },
   "sidebar": {
+    "needsYou": "Needs you",
     "action": {
       "snooze": "Snooze thread",
       "discardDraft": "Discard draft",

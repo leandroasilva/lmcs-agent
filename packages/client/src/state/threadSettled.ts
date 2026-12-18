@@ -9,6 +9,21 @@ import type { OrchestrationThreadShell } from "@lmcstools/core";
  * such threads would be permanently unsettleable.
  */
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
+
+/** A thread needs a human when the agent is blocked, has a ready plan, or failed. */
+export function threadNeedsAttention(
+  shell: Pick<
+    OrchestrationThreadShell,
+    "hasPendingApprovals" | "hasPendingUserInput" | "hasActionableProposedPlan" | "session"
+  >,
+): boolean {
+  return (
+    shell.hasPendingApprovals ||
+    shell.hasPendingUserInput ||
+    shell.hasActionableProposedPlan ||
+    shell.session?.status === "error"
+  );
+}
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 /**

@@ -155,6 +155,7 @@
     }
   },
   "sidebar": {
+    "needsYou": "Precisa de você",
     "action": {
       "snooze": "Adiar thread",
       "discardDraft": "Descartar rascunho",
