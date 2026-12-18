@@ -24,6 +24,28 @@ export function threadNeedsAttention(
     shell.session?.status === "error"
   );
 }
+
+/** Higher values represent requests that block the agent sooner. */
+export function threadAttentionPriority(
+  shell: Pick<
+    OrchestrationThreadShell,
+    "hasPendingApprovals" | "hasPendingUserInput" | "hasActionableProposedPlan" | "session"
+  >,
+): number {
+  if (shell.hasPendingApprovals) return 4;
+  if (shell.hasPendingUserInput) return 3;
+  if (shell.hasActionableProposedPlan) return 2;
+  if (shell.session?.status === "error") return 1;
+  return 0;
+}
+
+/** Stable array sorting keeps the existing order for equally urgent threads. */
+export function compareThreadAttention(
+  left: Parameters<typeof threadAttentionPriority>[0],
+  right: Parameters<typeof threadAttentionPriority>[0],
+): number {
+  return threadAttentionPriority(right) - threadAttentionPriority(left);
+}
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 /**

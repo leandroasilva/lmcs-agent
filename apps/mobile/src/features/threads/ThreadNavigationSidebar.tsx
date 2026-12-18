@@ -444,10 +444,11 @@ function ThreadNavigationSidebarPane(
   ]);
   const threadListV2Layout = useMemo(() => {
     return buildThreadListV2Items({
+      attentionOnly,
       pendingOrder,
-      threads: threads.filter(
-        (thread) => thread.archivedAt === null && (!attentionOnly || threadNeedsAttention(thread)),
-      ),
+      threads: attentionOnly
+        ? threads.filter((thread) => thread.archivedAt === null && threadNeedsAttention(thread))
+        : threads.filter((thread) => thread.archivedAt === null),
       environmentId: options.selectedEnvironmentId,
       projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
       searchQuery: props.searchQuery,

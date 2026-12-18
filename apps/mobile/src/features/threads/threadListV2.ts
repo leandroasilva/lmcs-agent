@@ -1,6 +1,7 @@
 import { threadPullRequestSearchTerms } from "@lmcstools/core/threadPullRequests";
 import {
   canSnooze,
+  compareThreadAttention,
   effectiveSnoozed,
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
@@ -496,6 +497,8 @@ export function buildThreadListV2ListItems(input: {
  * the settled recency tail, matching the web v2 list.
  */
 export function buildThreadListV2Items(input: {
+  /** Shows every matching attention thread together, ordered by urgency. */
+  readonly attentionOnly?: boolean;
   readonly pendingOrder?: PendingThreadOrder | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly environmentId: EnvironmentId | null;
@@ -603,7 +606,7 @@ export function buildThreadListV2Items(input: {
   );
   const selectedThreadKey = input.selectedThreadKey ?? null;
   const visibleSnoozed =
-    input.snoozedShelfExpanded === true
+    input.attentionOnly || input.snoozedShelfExpanded === true
       ? orderedSnoozed
       : orderedSnoozed.filter(
           (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
@@ -615,13 +618,15 @@ export function buildThreadListV2Items(input: {
   );
   const settledLimit = input.settledLimit ?? Number.POSITIVE_INFINITY;
   const pagedSettled =
-    orderedSettled.length > settledLimit ? orderedSettled.slice(0, settledLimit) : orderedSettled;
+    !input.attentionOnly && orderedSettled.length > settledLimit
+      ? orderedSettled.slice(0, settledLimit)
+      : orderedSettled;
   const selectedSettled = orderedSettled
     .slice(pagedSettled.length)
     .find((thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey);
   if (selectedSettled !== undefined) pagedSettled.push(selectedSettled);
   const visibleSettled =
-    input.settledShelfExpanded !== false
+    input.attentionOnly || input.settledShelfExpanded !== false
       ? pagedSettled
       : pagedSettled.filter(
           (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
@@ -650,7 +655,8 @@ export function buildThreadListV2Items(input: {
       isLast: false,
     });
   }
-  const snoozedShelfHeaderIndex = orderedSnoozed.length > 0 ? items.length : null;
+  const snoozedShelfHeaderIndex =
+    !input.attentionOnly && orderedSnoozed.length > 0 ? items.length : null;
   for (const thread of visibleSnoozed) {
     items.push({
       thread,
@@ -660,7 +666,8 @@ export function buildThreadListV2Items(input: {
       isLast: false,
     });
   }
-  const settledShelfHeaderIndex = orderedSettled.length > 0 ? items.length : null;
+  const settledShelfHeaderIndex =
+    !input.attentionOnly && orderedSettled.length > 0 ? items.length : null;
   for (const thread of visibleSettled) {
     items.push({
       thread,
@@ -670,6 +677,8 @@ export function buildThreadListV2Items(input: {
       isLast: false,
     });
   }
+  if (input.attentionOnly)
+    items.sort((left, right) => compareThreadAttention(left.thread, right.thread));
   const last = items.at(-1);
   if (last) {
     items[items.length - 1] = { ...last, isLast: true };

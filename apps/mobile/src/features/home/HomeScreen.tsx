@@ -563,11 +563,13 @@ export function HomeScreen(props: HomeScreenProps) {
     // Settled threads are live shells; archived threads keep their original
     // "hidden from lists" meaning.
     return buildThreadListV2Items({
+      attentionOnly: props.attentionOnly,
       pendingOrder,
-      threads: props.threads.filter(
-        (thread) =>
-          thread.archivedAt === null && (!props.attentionOnly || threadNeedsAttention(thread)),
-      ),
+      threads: props.attentionOnly
+        ? props.threads.filter(
+            (thread) => thread.archivedAt === null && threadNeedsAttention(thread),
+          )
+        : props.threads.filter((thread) => thread.archivedAt === null),
       environmentId: props.selectedEnvironmentId,
       projectRefs: v2ScopedProjectGroup === null ? null : v2ScopedProjectGroup.projectRefs,
       searchQuery: props.searchQuery,

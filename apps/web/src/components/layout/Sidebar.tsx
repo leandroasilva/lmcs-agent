@@ -18,6 +18,7 @@ import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import {
   canSnooze,
+  compareThreadAttention,
   effectiveSnoozed,
   threadNeedsAttention,
   threadWokeAt,
@@ -2681,7 +2682,7 @@ export default function Sidebar() {
     [threadSearch.matches],
   );
   const attentionThreads = useMemo(
-    () => searchableThreads.filter(threadNeedsAttention),
+    () => searchableThreads.filter(threadNeedsAttention).toSorted(compareThreadAttention),
     [searchableThreads],
   );
   const threadSearchResults = useMemo(
