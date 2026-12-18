@@ -927,7 +927,8 @@ export const LocalLlmSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("http://localhost:8080")),
       Schema.annotateKey({
         title: "Base URL",
-        description: "URL of the local LLM server (e.g. http://localhost:8080).",
+        description:
+          "API URL reachable from the environment running LMCS Code. Local: http://localhost:8080/v1; hosted: https://api.deepseek.com/v1.",
         providerSettingsForm: { placeholder: "http://localhost:8080" },
       }),
     ),
@@ -935,7 +936,8 @@ export const LocalLlmSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "API Key",
-        description: "API key for the local server. Leave empty for most local servers.",
+        description:
+          "API key for the endpoint. Leave empty for local servers without authentication.",
         providerSettingsForm: {
           control: "password",
           placeholder: "Optional",
@@ -965,14 +967,16 @@ export const LocalLlmSettings = makeProviderSettingsSchema(
         title: "Server Command",
         description:
           "Command to start the local server (e.g. llama-server -m model.gguf --port 8080).",
-        providerSettingsForm: { placeholder: "llama-server -m model.gguf --port 8080" },
+        providerSettingsForm: { hidden: true },
       }),
     ),
     autoStart: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({
         title: "Auto-start Server",
-        description: "Automatically start the server when needed using the command above.",
+        description:
+          "Reserved for local server process management. Start the inference server separately.",
+        providerSettingsForm: { hidden: true },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -981,7 +985,7 @@ export const LocalLlmSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["baseUrl", "apiKey", "model", "apiFormat", "command", "autoStart"],
+    order: ["baseUrl", "apiKey", "model", "apiFormat"],
   },
 );
 export type LocalLlmSettings = typeof LocalLlmSettings.Type;

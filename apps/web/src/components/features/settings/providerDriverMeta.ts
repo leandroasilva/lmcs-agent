@@ -4,6 +4,7 @@ import {
   CommandCodeSettings,
   CursorSettings,
   GrokSettings,
+  LocalLlmSettings,
   OpenCodeSettings,
   ProviderDriverKind,
   QoderSettings,
@@ -92,6 +93,12 @@ const PROVIDER_CLIENT_DEFINITIONS: readonly ProviderClientDefinition[] = [
     icon: CommandCodeIcon,
     badgeLabel: "CLI",
     settingsSchema: CommandCodeSettings,
+  },
+  {
+    value: ProviderDriverKind.make("localLlm"),
+    label: "LMCS Agent (Local / API)",
+    icon: CommandCodeIcon,
+    settingsSchema: LocalLlmSettings,
   },
 ];
 

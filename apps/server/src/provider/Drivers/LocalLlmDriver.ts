@@ -2,15 +2,16 @@ import {
   type CustomModelSetting,
   LocalLlmSettings,
   ProviderDriverKind,
-  type ServerProviderAuth,
   type ServerProviderModel,
-  type ServerProviderState,
 } from "@lmcstools/core";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { createModelCapabilities } from "@lmcstools/core/model";
 
+import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
+import { withInstanceIdentity } from "./instanceIdentity.ts";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import {
   defaultProviderContinuationIdentity,
@@ -37,11 +38,11 @@ const decodeLocalLlmSettings = Schema.decodeSync(LocalLlmSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("localLlm");
 
-export type LocalLlmDriverEnv = ServerSettingsService;
+export type LocalLlmDriverEnv = ServerSettingsService | BackgroundPolicy.BackgroundPolicy;
 
 const LOCAL_LLM_PRESENTATION = {
-  displayName: "Local LLM",
-  supportsConversationRollback: false,
+  displayName: "LMCS Agent (Local / API)",
+  supportsConversationRollback: true,
   reportsContextWindow: false,
 } as const;
 
@@ -60,6 +61,7 @@ function localLlmModelsFromConfig(
     models.push({
       slug: config.model,
       name: config.model,
+      isCustom: false,
       capabilities: EMPTY_CAPABILITIES,
     });
   }
@@ -69,6 +71,7 @@ function localLlmModelsFromConfig(
       models.push({
         slug: m.id,
         name: m.id,
+        isCustom: false,
         capabilities: EMPTY_CAPABILITIES,
       });
     }
@@ -153,7 +156,7 @@ function buildInitialLocalLlmSnapshot(
   });
 }
 
-function checkLocalLlmStatus(
+export function checkLocalLlmStatus(
   config: LocalLlmClientConfig,
   settings: LocalLlmSettings,
 ): Effect.Effect<ServerProviderDraft> {
@@ -176,25 +179,26 @@ function checkLocalLlmStatus(
       });
     }
 
-    const probeResult = yield* fetchModels(config).pipe(
-      Effect.map((models): ProviderProbeResult => {
-        const allModels = localLlmModelsFromConfig(config, settings.customModels, models);
-        return {
-          installed: true,
-          version: null,
-          status: "ready" as const,
-          auth: { status: "authenticated" as const } as ServerProviderAuth,
-          message: undefined,
-        };
-      }),
-      Effect.mapBoth({
-        onSuccess: (result) => result,
-        onFailure: (error): ProviderProbeResult => ({
-          installed: true,
-          version: null,
-          status: "error",
-          auth: { status: "unknown" },
-          message: error instanceof Error ? error.message : "Connection failed",
+    const result = yield* fetchModels(config).pipe(
+      Effect.match({
+        onSuccess: (models) => ({
+          models,
+          probe: {
+            installed: true,
+            version: null,
+            status: "ready",
+            auth: { status: "authenticated" },
+          } satisfies ProviderProbeResult,
+        }),
+        onFailure: (error) => ({
+          models: [],
+          probe: {
+            installed: true,
+            version: null,
+            status: "error",
+            auth: { status: "unknown" },
+            message: error.message,
+          } satisfies ProviderProbeResult,
         }),
       }),
     );
@@ -203,8 +207,8 @@ function checkLocalLlmStatus(
       presentation: LOCAL_LLM_PRESENTATION,
       enabled: true,
       checkedAt,
-      models: localLlmModelsFromConfig(config, settings.customModels),
-      probe: probeResult,
+      models: localLlmModelsFromConfig(config, settings.customModels, result.models),
+      probe: result.probe,
     });
   });
 }
@@ -212,7 +216,7 @@ function checkLocalLlmStatus(
 export const LocalLlmDriver: ProviderDriver<LocalLlmSettings, LocalLlmDriverEnv> = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Local LLM",
+    displayName: "LMCS Agent (Local / API)",
     supportsMultipleInstances: true,
   },
   configSchema: LocalLlmSettings,
@@ -225,6 +229,13 @@ export const LocalLlmDriver: ProviderDriver<LocalLlmSettings, LocalLlmDriverEnv>
         instanceId,
       });
 
+      const stampIdentity = withInstanceIdentity({
+        instanceId,
+        driverKind: DRIVER_KIND,
+        displayName,
+        accentColor,
+        continuationGroupKey: continuationIdentity.continuationKey,
+      });
       const effectiveConfig = {
         ...config,
         enabled,
@@ -245,23 +256,22 @@ export const LocalLlmDriver: ProviderDriver<LocalLlmSettings, LocalLlmDriverEnv>
 
       const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<LocalLlmSettings>>(
         {
-          resolveMaintenance: Effect.succeed({
-            provider: DRIVER_KIND,
-            canCheck: false,
-            canUpdate: false,
-            canInstall: false,
-            updateSource: null,
-            installedVersion: null,
-            latestVersion: null,
-            installerKind: null,
-          }),
+          resolveMaintenance: () =>
+            Effect.succeed(
+              makeManualOnlyProviderMaintenanceCapabilities({
+                provider: DRIVER_KIND,
+                packageName: null,
+              }),
+            ),
           getSettings: snapshotSettings.getSettings,
           streamSettings: snapshotSettings.streamSettings,
           haveSettingsChanged: haveProviderSnapshotSettingsChanged,
-          initialSnapshot: () => buildInitialLocalLlmSnapshot(effectiveConfig),
-          checkProvider: checkLocalLlmStatus(clientConfig, effectiveConfig),
-          enrichSnapshot: ({ snapshot: current, publishSnapshot }) =>
-            Effect.succeed(publishSnapshot(current)),
+          initialSnapshot: () =>
+            buildInitialLocalLlmSnapshot(effectiveConfig).pipe(Effect.map(stampIdentity)),
+          checkProvider: checkLocalLlmStatus(clientConfig, effectiveConfig).pipe(
+            Effect.map(stampIdentity),
+          ),
+          enrichSnapshot: ({ snapshot: current, publishSnapshot }) => publishSnapshot(current),
         },
       ).pipe(
         Effect.mapError(

@@ -13,6 +13,7 @@ export interface LocalLlmClientConfig {
 export interface ChatMessage {
   readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string | ReadonlyArray<ContentPart>;
+  readonly reasoningContent?: string;
   readonly toolCallId?: string;
   readonly toolCalls?: ReadonlyArray<ToolCall>;
 }
@@ -40,6 +41,7 @@ export interface ToolDefinition {
 }
 
 export interface ChatCompletionRequest {
+  readonly signal?: AbortSignal;
   readonly messages: ReadonlyArray<ChatMessage>;
   readonly tools?: ReadonlyArray<ToolDefinition>;
   readonly stream?: boolean;
@@ -48,7 +50,7 @@ export interface ChatCompletionRequest {
 }
 
 export interface ChatCompletionDelta {
-  readonly type: "text" | "toolCallStart" | "toolCallDelta" | "toolCallEnd" | "done";
+  readonly type: "text" | "reasoning" | "toolCallStart" | "toolCallDelta" | "toolCallEnd" | "done";
   readonly text?: string;
   readonly toolCall?: {
     readonly index: number;
@@ -71,7 +73,7 @@ export interface ModelInfo {
 const DEFAULT_TIMEOUT_MS = 180_000;
 
 function buildUrl(baseUrl: string, path: string): string {
-  const base = baseUrl.replace(/\/+$/, "");
+  const base = baseUrl.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
   return `${base}${path}`;
 }
 
@@ -79,6 +81,7 @@ function buildHeaders(apiKey: string, apiFormat: ApiFormat): Record<string, stri
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
+  if (apiFormat === "anthropic") headers["anthropic-version"] = "2023-06-01";
   if (apiKey.length > 0) {
     if (apiFormat === "anthropic") {
       headers["x-api-key"] = apiKey;
@@ -99,6 +102,7 @@ function buildOpenAiBody(
     messages: request.messages.map((m) => ({
       role: m.role,
       content: m.content,
+      ...(m.reasoningContent ? { reasoning_content: m.reasoningContent } : {}),
       ...(m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
       ...(m.toolCalls ? { tool_calls: m.toolCalls } : {}),
     })),
@@ -182,7 +186,7 @@ export function fetchModels(
     try: () =>
       fetch(buildUrl(config.baseUrl, "/v1/models"), {
         method: "GET",
-        headers: buildHeaders(config.apiKey, "openai"),
+        headers: buildHeaders(config.apiKey, config.apiFormat),
         signal: AbortSignal.timeout(10_000),
       }).then(async (response) => {
         if (!response.ok) {
@@ -281,68 +285,49 @@ export function chatCompletionStream(
       ? buildAnthropicBody(config, { ...request, stream: true })
       : buildOpenAiBody(config, { ...request, stream: true });
 
-  return Stream.async<ChatCompletionDelta, Error>((emit) =>
-    Effect.gen(function* () {
+  return Stream.fromAsyncIterable(
+    (async function* () {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-
       try {
-        const response = yield* Effect.tryPromise({
-          try: () =>
-            fetch(url, {
-              method: "POST",
-              headers: buildHeaders(config.apiKey, config.apiFormat),
-              body: JSON.stringify(body),
-              signal: controller.signal,
-            }),
-          catch: (error) => (error instanceof Error ? error : new Error("Stream request failed")),
+        const response = await fetch(url, {
+          method: "POST",
+          headers: buildHeaders(config.apiKey, config.apiFormat),
+          body: JSON.stringify(body),
+          signal: request.signal
+            ? AbortSignal.any([controller.signal, request.signal])
+            : controller.signal,
         });
-
-        if (!response.ok) {
-          const responseBody = yield* Effect.tryPromise({
-            try: () => response.text(),
-            catch: () => new Error("Failed to read error response"),
-          });
-          emit(new Error(`Stream request failed (${response.status}): ${responseBody}`));
-          return;
-        }
-
-        if (!response.body) {
-          emit(new Error("Response body is null"));
-          return;
-        }
-
+        if (!response.ok)
+          throw new Error(`API request failed (${response.status}): ${await response.text()}`);
+        if (!response.body) throw new Error("Response body is null");
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-
-        while (true) {
-          const { done, value } = yield* Effect.tryPromise({
-            try: () => reader.read(),
-            catch: (error) => (error instanceof Error ? error : new Error("Stream read failed")),
-          });
-
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            const deltas = parseSseLine(line, config.apiFormat);
-            for (const delta of deltas) {
-              emit(delta);
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
+            if (done && buffer) lines.push(buffer);
+            for (const line of lines) {
+              if (line.trim() === "data: [DONE]") return;
+              yield* parseSseLine(line, config.apiFormat);
             }
+            if (done) break;
           }
+          yield { type: "done" } as const;
+        } finally {
+          await reader.cancel().catch(() => undefined);
+          reader.releaseLock();
         }
-
-        emit({ type: "done" });
-      } catch (error) {
-        emit(error instanceof Error ? error : new Error("Stream failed"));
       } finally {
+        controller.abort();
         clearTimeout(timeoutId);
       }
-    }),
+    })(),
+    (error) => (error instanceof Error ? error : new Error(String(error))),
   );
 }
 
@@ -350,8 +335,8 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
   const deltas: ChatCompletionDelta[] = [];
 
   if (apiFormat === "anthropic") {
-    if (!line.startsWith("data: ")) return deltas;
-    const data = line.slice(6).trim();
+    if (!line.startsWith("data:")) return deltas;
+    const data = line.slice(5).trim();
     if (data === "[DONE]") return deltas;
 
     try {
@@ -401,8 +386,8 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
   }
 
   // OpenAI format
-  if (!line.startsWith("data: ")) return deltas;
-  const data = line.slice(6).trim();
+  if (!line.startsWith("data:")) return deltas;
+  const data = line.slice(5).trim();
   if (data === "[DONE]") return deltas;
 
   try {
@@ -410,6 +395,8 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
     const choices = chunk.choices as Array<Record<string, unknown>> | undefined;
     const delta = choices?.[0]?.delta as Record<string, unknown> | undefined;
     if (!delta) return deltas;
+    if (typeof delta.reasoning_content === "string")
+      deltas.push({ type: "reasoning", text: delta.reasoning_content });
 
     if (typeof delta.content === "string" && delta.content.length > 0) {
       deltas.push({ type: "text", text: delta.content });
@@ -426,7 +413,7 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
             toolCall: {
               index,
               id: tc.id as string,
-              name: fn?.name as string | undefined,
+              ...(typeof fn?.name === "string" ? { name: fn.name } : {}),
             },
           });
         }
@@ -436,7 +423,6 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
             toolCall: { index, arguments: fn.arguments as string },
           });
         }
-        deltas.push({ type: "toolCallEnd", toolCall: { index } });
       }
     }
   } catch {
