@@ -1,15 +1,17 @@
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, useWindowDimensions } from "react-native";
 
+import { environmentCatalog } from "../../connection/catalog";
 import { NativeHeaderToolbar, NativeStackScreenOptions } from "../../native/StackHeader";
 import { useProjects, useThreadShells } from "../../state/entities";
 import { usePendingNewTasks } from "../../state/use-pending-new-tasks";
 import { useWorkspaceState } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { WorkspaceEmptyDetail } from "../layout/WorkspaceEmptyDetail";
 import { AndroidScreenHeader } from "../../components/AndroidScreenHeader";
@@ -35,10 +37,23 @@ export function HomeRouteScreen() {
   const threads = useThreadShells();
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, "environment retry");
   const navigation = useNavigation();
   const [searchQuery, setSearchQuery] = useState("");
   const [attentionOnly, setAttentionOnly] = useState(false);
   const handleSelectThread = useHomeThreadSelection();
+  const retryUnavailableEnvironments = useCallback(() => {
+    for (const environment of workspaceEnvironments) {
+      if (
+        environment.isEnabled &&
+        (environment.connectionState === "available" ||
+          environment.connectionState === "offline" ||
+          environment.connectionState === "error")
+      ) {
+        void retryEnvironment(environment.environmentId);
+      }
+    }
+  }, [retryEnvironment, workspaceEnvironments]);
 
   useEffect(() => {
     void checkForAppUpdateOnLaunch();
@@ -160,12 +175,17 @@ export function HomeRouteScreen() {
         {Platform.OS === "android" ? <AndroidScreenHeader title="Threads" /> : null}
         <WorkspaceEmptyDetail
           onAddConnection={
-            Platform.OS === "android" && !catalogState.hasConnections
+            !catalogState.hasConnections
               ? () =>
                   navigation.navigate("SettingsSheet", {
                     screen: "SettingsContent",
                     params: { screen: "SettingsEnvironmentNew" },
                   })
+              : undefined
+          }
+          onAddProject={
+            catalogState.hasLoadedShellSnapshot && projects.length === 0
+              ? () => navigation.navigate("NewTaskSheet", { screen: "AddProject" })
               : undefined
           }
           onStartNewTask={
@@ -206,7 +226,7 @@ export function HomeRouteScreen() {
           searchQuery={searchQuery}
           attentionOnly={attentionOnly}
           attentionCount={attentionCount}
-          attentionLabel={t("threads.needsYou")}
+          attentionLabel={t("settings.threads.needsYou")}
           onToggleAttention={() => setAttentionOnly((value) => !value)}
           selectedEnvironmentId={selectedEnvironmentId}
           selectedProjectKey={selectedProjectKey}
@@ -230,11 +250,20 @@ export function HomeRouteScreen() {
 
         <HomeScreen
           catalogState={catalogState}
+          hasEnabledEnvironment={workspaceEnvironments.some((environment) => environment.isEnabled)}
           environments={environments}
           onAddConnection={() =>
             navigation.navigate("SettingsSheet", {
               screen: "SettingsContent",
               params: { screen: "SettingsEnvironmentNew" },
+            })
+          }
+          onAddProject={() => navigation.navigate("NewTaskSheet", { screen: "AddProject" })}
+          onRetryEnvironment={retryUnavailableEnvironments}
+          onOpenEnvironments={() =>
+            navigation.navigate("SettingsSheet", {
+              screen: "SettingsContent",
+              params: { screen: "SettingsEnvironments" },
             })
           }
           onArchiveThread={archiveThread}

@@ -40,6 +40,10 @@ const providers = [
     name: "CommandCode",
     description: "Execução de agentes por linha de comando, com login próprio.",
   },
+  {
+    name: "Modelos locais e APIs",
+    description: "Conecte llama.cpp, Ollama, vLLM, LM Studio ou APIs como DeepSeek por endpoint.",
+  },
 ];
 
 const featureGroups = [
@@ -52,6 +56,12 @@ const featureGroups = [
         title: "Multi-provedor",
         description:
           "Conecte Claude Code, Codex, Cursor, Grok, OpenCode, Qoder e CommandCode com as suas próprias credenciais. Crie instâncias separadas por conta, cada uma com variáveis de ambiente e URLs próprias.",
+      },
+      {
+        icon: "models",
+        title: "Modelos locais e APIs",
+        description:
+          "Use servidores locais como llama.cpp, Ollama, vLLM e LM Studio, ou APIs como DeepSeek. Configure endpoint, chave, modelo e formato da API; teste a conexão e atualize a lista de modelos.",
       },
       {
         icon: "branch",
@@ -111,7 +121,7 @@ const featureGroups = [
         icon: "commit",
         title: "Controle de versão",
         description:
-          "Integre com GitHub, GitLab, Forgejo, Gitea, Bitbucket e Azure DevOps. Clone e publique projetos, e gere mensagens de commit e descrições de pull request com a IA da thread.",
+          "Integre com GitHub, GitLab, Forgejo, Gitea, Bitbucket e Azure DevOps. Um controle contextual reúne commit, pull, push e pull requests, destacando a próxima ação conforme o estado do repositório.",
       },
       {
         icon: "pull-request",
@@ -129,7 +139,7 @@ const featureGroups = [
         icon: "globe",
         title: "Acesso remoto",
         description:
-          "Web e desktop conectam ao seu servidor pela rede local, Tailscale, túnel (LMCS Connect) ou SSH. Os agentes continuam rodando na máquina que você escolher.",
+          "Web, desktop e mobile conectam ao seu servidor pela rede local, Tailscale, túnel (LMCS Connect) ou SSH. Os agentes continuam rodando na máquina escolhida; tarefas podem aguardar a reconexão do ambiente.",
       },
       {
         icon: "usage",
@@ -156,7 +166,7 @@ const featureGroups = [
 
 <Layout
   title="LMCS Code — Todos os seus agentes de código em uma única janela"
-  description="LMCS Code é um controlador open-source para agentes de código. Conecte Claude Code, Codex, Cursor, Grok, OpenCode, Qoder e CommandCode na sua própria máquina."
+  description="LMCS Code é um controlador open-source para agentes de código e modelos locais. Conecte Claude Code, Codex, Cursor, Grok, OpenCode, Qoder, CommandCode, llama.cpp e APIs externas."
 >
   <!-- ── Hero ───────────────────────────────────────────────────── -->
   <section class="hero">
@@ -166,8 +176,9 @@ const featureGroups = [
         Todos os seus <span class="hero-accent">agentes de código</span>, em uma única janela.
       </h1>
       <p class="hero-subtitle" data-rise style="--d:160ms">
-        O LMCS Code controla agentes de IA que rodam na sua máquina. Conecte Claude Code, Codex,
-        Cursor, Grok, OpenCode, Qoder e CommandCode sem colocar uma nuvem no meio do caminho.
+        O LMCS Code controla agentes e modelos de IA que rodam na sua máquina ou em APIs que você
+        configurar. Conecte Claude Code, Codex, Cursor, Grok, OpenCode, Qoder e CommandCode, ou use
+        modelos locais como llama.cpp.
       </p>
       <div class="hero-actions" data-rise style="--d:240ms">
         <a href={DOWNLOAD_URL} class="btn btn-primary btn-lg">
@@ -214,8 +225,8 @@ const featureGroups = [
         <p class="eyebrow" data-rise>Bring your own subscription</p>
         <h2 class="section-title display" data-rise style="--d:80ms">Sua IA, sua escolha.</h2>
         <p class="section-subtitle" data-rise style="--d:140ms">
-          Instale os agentes que você já usa na sua máquina e configure as credenciais. O LMCS Code
-          opera todos eles por uma única interface.
+          Conecte agentes que você já usa, servidores de modelos locais ou APIs externas. Configure
+          as credenciais no ambiente onde o servidor LMCS Code está rodando.
         </p>
       </div>
 

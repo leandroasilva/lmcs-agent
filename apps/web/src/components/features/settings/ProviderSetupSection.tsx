@@ -28,13 +28,12 @@ interface ProviderSetupSectionProps {
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
+  readonly authMethod?: "oauth-personal" | "oauth-business" | "api-key" | "credentials";
   readonly binaryPath?: string | undefined;
   readonly enabled: boolean;
   readonly readOnly: boolean;
   readonly onEnable: () => void;
 }
-
-/** Read the configured method from the instance config. Unknown values fall back to personal. */
 
 /** Setup state belongs to the selected environment and is never saved in client settings. */
 export function ProviderSetupSection(props: ProviderSetupSectionProps) {
@@ -94,10 +93,10 @@ function ProviderSetupActions({
   provider,
   enabled,
   binaryPath,
-  authMethod,
+  authMethod = "credentials",
 }: Pick<
   ProviderSetupSectionProps,
-  "environmentId" | "environmentLabel" | "instanceId" | "enabled" | "binaryPath"
+  "environmentId" | "environmentLabel" | "instanceId" | "enabled" | "binaryPath" | "authMethod"
 > & {
   readonly provider: ServerProvider;
 }) {
@@ -108,7 +107,9 @@ function ProviderSetupActions({
     usesBrowser
       ? t(`settings.providers.setup.phases.browser.${phase}`)
       : t(`settings.providers.setup.phases.credential.${phase}`);
-  const methodLabel = "Google account";
+  const methodLabel = usesBrowser
+    ? t("settings.providers.setup.browserSignInTitle")
+    : t("settings.providers.setup.credentialsTitle");
   const authQuery = useEnvironmentQuery(serverEnvironment.providerAuthState(target));
   const installQuery = useEnvironmentQuery(serverEnvironment.providerInstallState(target));
   const auth = authQuery.data;
@@ -150,7 +151,7 @@ function ProviderSetupActions({
         ? (auth.message ?? phaseLabel(auth.phase))
         : authenticated
           ? usesBrowser
-            ? t("settings.providers.setup.signedInGoogle")
+            ? t("settings.providers.setup.signedInBrowser")
             : t("settings.providers.setup.connected")
           : auth.phase === "idle" && auth.message
             ? auth.message

@@ -12,19 +12,22 @@ This project was forked from [T3Code](https://github.com/pingdotgg/t3code) (orig
 
 ### Multi-provider agent orchestration
 
-Run coding agents from a single interface. LMCS Agent supports **eight providers** out of the box:
+Run coding agents from a single interface. LMCS Agent supports seven CLI agents and a built-in local/API model provider:
 
-| Provider        | CLI            | Authentication        |
-| --------------- | -------------- | --------------------- |
-| **Codex**       | `codex`        | `codex login`         |
-| **Claude**      | `claude`       | `claude auth login`   |
-| **Cursor**      | `cursor-agent` | `agent login`         |
-| **Grok Build**  | `grok`         | `grok login`          |
-| **OpenCode**    | `opencode`     | `opencode auth login` |
-| **Qoder**       | `qoder`        | `qoder login`         |
-| **CommandCode** | `cmd`          | `cmd auth login`      |
+| Provider                     | Runtime / connection | Setup                 |
+| ---------------------------- | -------------------- | --------------------- |
+| **Codex**                    | `codex` CLI          | `codex login`         |
+| **Claude**                   | `claude` CLI         | `claude auth login`   |
+| **Cursor**                   | `cursor-agent` CLI   | `agent login`         |
+| **Grok Build**               | `grok` CLI           | `grok login`          |
+| **OpenCode**                 | `opencode` CLI       | `opencode auth login` |
+| **Qoder**                    | `qoder` CLI          | `qoder login`         |
+| **CommandCode**              | `cmd` CLI            | `cmd auth login`      |
+| **LMCS Agent (Local / API)** | HTTP API             | Endpoint or API key   |
 
 Each provider is isolated by instance — multiple accounts, separate credentials, independent model catalogs. Switch between providers and models mid-thread. Configure per-instance environment variables, API keys, and custom base URLs.
+
+The built-in **LMCS Agent (Local / API)** provider connects to local inference servers such as llama.cpp, Ollama, vLLM, or LM Studio, and to hosted APIs such as DeepSeek. It supports OpenAI Chat Completions and Anthropic Messages formats. Configure the endpoint, API key, model, and format in **Settings > Providers**, then use **Test connection** to check the endpoint and refresh its model list. The endpoint must be reachable from the machine running the LMCS environment. See the [local and API model guide](./docs/user/providers-local-llm.md).
 
 ### Three client surfaces
 
@@ -46,6 +49,7 @@ The server is designed to run headless and be controlled remotely:
 Full Git integration with GitHub, GitLab, Forgejo, Gitea, Bitbucket, and Azure DevOps:
 
 - Clone and publish repositories
+- One contextual Git control groups commit, pull, push, and pull-request actions, with a quick action based on repository status
 - AI-generated commit messages and PR descriptions using the thread's model
 - Create, review, and merge pull requests
 - GitHub stack support (merge stack, rebase stack)
@@ -71,6 +75,7 @@ Control when agents need approval:
 - **Checkpoints** — Hidden Git refs capture workspace state for diffs and restore without polluting your branch history.
 - **Background threads** — Start a thread and immediately begin another. Shift-click models to fan out the same prompt across multiple models.
 - **Thread management** — Pin, snooze, settle, archive, and drag-to-reorder threads.
+- **Offline task queue** — Keep a task queued while its environment is disconnected; it sends when the environment reconnects.
 
 ### Composer and context
 
@@ -117,7 +122,7 @@ Live iOS Simulator and Android Emulator integration:
 - Git
 - Node.js 24.18.0+ (the launcher pins this automatically)
 - pnpm 11.10.0 (the launcher pins this automatically)
-- At least one installed, authenticated provider CLI
+- At least one provider: an installed, authenticated CLI or a reachable local/API model endpoint
 
 ### Install from source
 
@@ -279,7 +284,7 @@ scripts/           Repository tooling
 - [Appearance and themes](./docs/user/appearance.md)
 - [Project settings](./docs/user/project-settings.md)
 - [Updating LMCS Code](./docs/user/updating.md)
-- Provider guides: [Codex](./docs/user/providers-codex.md), [Claude](./docs/user/providers-claude.md), [OpenCode](./docs/user/providers-opencode.md)
+- Provider guides: [Codex](./docs/user/providers-codex.md), [Claude](./docs/user/providers-claude.md), [OpenCode](./docs/user/providers-opencode.md), [local and API models](./docs/user/providers-local-llm.md)
 
 ### Working on the codebase
 

@@ -7,7 +7,9 @@
     "project": "Project",
     "environment": "Environment",
     "cancel": "Cancel",
-    "continue": "Continue"
+    "continue": "Continue",
+    "newTask": "New task",
+    "newThread": "New thread"
   },
   "nav": {
     "settings": "Settings",
@@ -42,6 +44,65 @@
     "returnHome": "Return home",
     "routeNotFound": "Route not found",
     "openSettings": "Open settings"
+  },
+  "home": {
+    "empty": {
+      "loadingTitle": "Loading environments",
+      "loadingDetail": "Checking saved environments on this device.",
+      "noEnvironmentTitle": "No environments connected",
+      "noEnvironmentDetail": "Add an environment to load projects and start coding sessions.",
+      "inactiveEnvironmentTitle": "No active environments",
+      "inactiveEnvironmentDetail": "Enable an environment to load projects and start coding sessions.",
+      "unsupportedTitle": "Client not supported",
+      "unavailableTitle": "Environment unavailable",
+      "unavailableDetail": "The saved environment is offline. Check the URL or start the environment, then retry.",
+      "connectingTitle": "Connecting to environment",
+      "connectingDetail": "Loading projects and threads from the saved environment.",
+      "noProjectsTitle": "No projects yet",
+      "noProjectsDetail": "Choose a local folder or clone a repository on this environment to start.",
+      "noThreadsTitle": "No threads yet",
+      "noThreadsDetail": "Start a task in one of your connected projects.",
+      "addEnvironment": "Add environment",
+      "addProject": "Choose project source",
+      "startTask": "Start a task",
+      "retryEnvironment": "Retry connection",
+      "openEnvironments": "Manage environments"
+    },
+    "threadListEmpty": {
+      "noResults": "No results",
+      "noResultsDetail": "No threads matching \"{{query}}\".",
+      "searching": "Searching threads…",
+      "clearSearch": "Clear search",
+      "noThreadsInProject": "No threads in {{project}}",
+      "noThreadsInProjectDetail": "Choose another project or start a task.",
+      "noThreadsInEnvironment": "No threads in {{environment}}",
+      "noThreadsInEnvironmentDetail": "Choose another environment or start a task.",
+      "noThreads": "No threads yet",
+      "noThreadsDetail": "Start a task to begin a coding session."
+    },
+    "connectionStatus": {
+      "offline": "You are offline",
+      "reconnectingEnvironment": "Reconnecting to {{environment}}",
+      "reconnectingEnvironments_one": "Reconnecting {{count}} environment",
+      "reconnectingEnvironments_other": "Reconnecting {{count}} environments",
+      "syncingThreads": "Syncing threads…",
+      "loadingThreads": "Loading threads…",
+      "notConnected": "Not connected",
+      "openSettingsHint": "Opens environment settings"
+    },
+    "splitEmpty": {
+      "selectThread": "Select a thread",
+      "selectThreadDetail": "Choose a thread from the sidebar or start a new task."
+    },
+    "pendingTasks": {
+      "unsentSection": "Unsent",
+      "draftStatus": "Draft",
+      "queuedStatus": "Sends on reconnect",
+      "discardDraft": "Discard",
+      "deleteQueued": "Delete",
+      "draftAccessibilityHint": "Opens the draft in the new task composer",
+      "queuedAccessibilityHint": "Sends when the environment reconnects. Opens the task for editing"
+    }
   },
   "settings": {
     "section": {
@@ -128,6 +189,9 @@
     },
     "threads": {
       "needsYou": "Needs you",
+      "modelUnavailable": "Selected model is unavailable. Choose another model or set up its provider on web or desktop.",
+      "unavailableModelTitle": "Model unavailable",
+      "unavailableModelSetupDetail": "Set up this provider in web or desktop settings, or select another model.",
       "autoSettle": "Auto-settle",
       "autoSettleOnMerge": "Auto-settle merged threads",
       "autoSettleInactive": "Auto-settle inactive threads",

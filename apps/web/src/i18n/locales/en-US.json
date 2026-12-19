@@ -220,6 +220,8 @@
     "showMore_other": "Show {{count}} more",
     "empty": {
       "noProjects": "No projects yet",
+      "noProjectsDescription": "Choose a local folder, clone a repository, or use a connected environment to start your first thread.",
+      "chooseProjectSource": "Choose project source",
       "addProject": "Add project",
       "noThreads": "No threads yet",
       "noThreadsInProject": "No threads in {{project}} yet"
@@ -301,6 +303,10 @@
     }
   },
   "chat": {
+    "gitActions": {
+      "changes": "Changes",
+      "publishReview": "Publish & review"
+    },
     "actions": {
       "submitting": "Submitting...",
       "submit": "Submit",
@@ -1963,6 +1969,33 @@
           "badge": "Early Access"
         }
       },
+      "localLlm": {
+        "fields": {
+          "baseUrl": {
+            "label": "API endpoint",
+            "description": "Enter the URL reachable from the machine running this LMCS environment. llama.cpp example: http://localhost:8080/v1; DeepSeek: https://api.deepseek.com/v1.",
+            "placeholder": "http://localhost:8080/v1"
+          },
+          "apiKey": {
+            "label": "API key",
+            "description": "Required by hosted APIs such as DeepSeek. Leave empty for local servers without authentication.",
+            "placeholder": "Optional"
+          },
+          "model": {
+            "label": "Model ID",
+            "description": "Use the model ID returned by the endpoint's /v1/models route.",
+            "placeholder": "e.g. llama3 or deepseek-chat"
+          },
+          "apiFormat": {
+            "label": "API format",
+            "description": "Choose the request format supported by your server.",
+            "options": {
+              "openai": "OpenAI-compatible",
+              "anthropic": "Anthropic Messages"
+            }
+          }
+        }
+      },
       "instance": {
         "connectionCheckTitle": "Connection",
         "connectionCheckDescription": "Check this endpoint and refresh its available models.",
@@ -2022,13 +2055,13 @@
         "updateRequiredDescription": "Update this environment to manage {{provider}}.",
         "phases": {
           "browser": {
-            "idle": "Sign in with your Google account.",
-            "starting": "Starting Google sign-in.",
-            "waiting": "Waiting for Google sign-in.",
-            "verifying": "Checking Google sign-in and available models.",
-            "succeeded": "Google sign-in complete.",
-            "failed": "Google sign-in failed.",
-            "cancelled": "Google sign-in cancelled."
+            "idle": "Sign in with your provider account.",
+            "starting": "Starting browser sign-in.",
+            "waiting": "Waiting for browser sign-in.",
+            "verifying": "Checking sign-in and available models.",
+            "succeeded": "Browser sign-in complete.",
+            "failed": "Browser sign-in failed.",
+            "cancelled": "Browser sign-in cancelled."
           },
           "credential": {
             "idle": "Connect with the credentials in the provider settings.",
@@ -2041,7 +2074,9 @@
           }
         },
         "readingStatus": "Reading sign-in status.",
-        "signedInGoogle": "Signed in with Google.",
+        "browserSignInTitle": "Browser sign-in",
+        "credentialsTitle": "Provider credentials",
+        "signedInBrowser": "Signed in.",
         "connected": "Connected.",
         "runtimeDescription": "Install and manage {{provider}}.",
         "customBinaryNote": "Uses the custom binary path below. Installation keeps that path.",

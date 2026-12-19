@@ -18,6 +18,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Platform, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,6 +72,7 @@ interface HomeScreenProps {
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
   readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
+  readonly hasEnabledEnvironment: boolean;
   readonly environments: ReadonlyArray<
     HomeListFilterMenuEnvironment & Pick<WorkspaceEnvironment, "connectionState">
   >;
@@ -84,6 +86,9 @@ interface HomeScreenProps {
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
+  readonly onAddProject: () => void;
+  readonly onRetryEnvironment: () => void;
+  readonly onOpenEnvironments: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
@@ -140,24 +145,68 @@ const PRE_LIQUID_GLASS_BOTTOM_TOOLBAR_HEIGHT = 44;
  * room here.
  */
 
-function deriveEmptyState(props: {
-  readonly catalogState: WorkspaceState;
-  readonly projectCount: number;
-}): { readonly title: string; readonly detail: string; readonly loading: boolean } {
+interface HomeEmptyCopy {
+  readonly loadingTitle: string;
+  readonly loadingDetail: string;
+  readonly noEnvironmentTitle: string;
+  readonly noEnvironmentDetail: string;
+  readonly inactiveEnvironmentTitle: string;
+  readonly inactiveEnvironmentDetail: string;
+  readonly unsupportedTitle: string;
+  readonly unavailableTitle: string;
+  readonly unavailableDetail: string;
+  readonly connectingTitle: string;
+  readonly connectingDetail: string;
+  readonly noProjectsTitle: string;
+  readonly noProjectsDetail: string;
+  readonly noThreadsTitle: string;
+  readonly noThreadsDetail: string;
+}
+
+type HomeEmptyAction =
+  | "add-environment"
+  | "add-project"
+  | "new-task"
+  | "retry-environment"
+  | "open-environments";
+
+function deriveEmptyState(
+  props: {
+    readonly catalogState: WorkspaceState;
+    readonly projectCount: number;
+    readonly hasEnabledEnvironment: boolean;
+  },
+  copy: HomeEmptyCopy,
+): {
+  readonly title: string;
+  readonly detail: string;
+  readonly loading: boolean;
+  readonly action?: HomeEmptyAction;
+} {
   const { catalogState } = props;
   if (catalogState.isLoadingConnections) {
     return {
-      title: "Loading environments",
-      detail: "Checking saved environments on this device.",
+      title: copy.loadingTitle,
+      detail: copy.loadingDetail,
       loading: true,
     };
   }
 
   if (!catalogState.hasConnections) {
     return {
-      title: "No environments connected",
-      detail: "Add an environment to load projects and start coding sessions.",
+      title: copy.noEnvironmentTitle,
+      detail: copy.noEnvironmentDetail,
       loading: false,
+      action: "add-environment",
+    };
+  }
+
+  if (catalogState.connectionState === "available" && !props.hasEnabledEnvironment) {
+    return {
+      title: copy.inactiveEnvironmentTitle,
+      detail: copy.inactiveEnvironmentDetail,
+      loading: false,
+      action: "open-environments",
     };
   }
 
@@ -171,12 +220,15 @@ function deriveEmptyState(props: {
     return {
       title:
         catalogState.connectionState === "unsupported"
-          ? "Client not supported"
-          : "Environment unavailable",
-      detail:
-        catalogState.connectionError ??
-        "The saved environment is offline. Check the URL or start the environment, then retry.",
+          ? copy.unsupportedTitle
+          : copy.unavailableTitle,
+      detail: catalogState.connectionError ?? copy.unavailableDetail,
       loading: false,
+      ...(catalogState.connectionState === "available" ||
+      catalogState.connectionState === "offline" ||
+      catalogState.connectionState === "error"
+        ? { action: "retry-environment" as const }
+        : {}),
     };
   }
 
@@ -186,24 +238,26 @@ function deriveEmptyState(props: {
     catalogState.connectionError === null
   ) {
     return {
-      title: "Connecting to environment",
-      detail: "Loading projects and threads from the saved environment.",
+      title: copy.connectingTitle,
+      detail: copy.connectingDetail,
       loading: true,
     };
   }
 
   if (props.projectCount === 0 && catalogState.hasLoadedShellSnapshot) {
     return {
-      title: "No projects found",
-      detail: "The connected environment did not report any projects.",
+      title: copy.noProjectsTitle,
+      detail: copy.noProjectsDetail,
       loading: false,
+      action: "add-project",
     };
   }
 
   return {
-    title: "No threads yet",
-    detail: "Create a task to start a new coding session in one of your connected projects.",
+    title: copy.noThreadsTitle,
+    detail: copy.noThreadsDetail,
     loading: false,
+    action: "new-task",
   };
 }
 
@@ -214,6 +268,7 @@ function HomeTopContentSpacer() {
 /* ─── Main screen ────────────────────────────────────────────────────── */
 
 export function HomeScreen(props: HomeScreenProps) {
+  const { t } = useTranslation();
   const queuedThreadKeys = useQueuedThreadKeys();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const insets = useSafeAreaInsets();
@@ -852,10 +907,30 @@ export function HomeScreen(props: HomeScreenProps) {
   // Connection state surfaces in the header title slot
   // (WorkspaceConnectionTitle) — nothing renders inside the list, so
   // reconnects never shift the rows.
-  const emptyState = deriveEmptyState({
-    catalogState: props.catalogState,
-    projectCount: props.projects.length,
-  });
+  const emptyState = deriveEmptyState(
+    {
+      catalogState: props.catalogState,
+      projectCount: props.projects.length,
+      hasEnabledEnvironment: props.hasEnabledEnvironment,
+    },
+    {
+      loadingTitle: t("home.empty.loadingTitle"),
+      loadingDetail: t("home.empty.loadingDetail"),
+      noEnvironmentTitle: t("home.empty.noEnvironmentTitle"),
+      noEnvironmentDetail: t("home.empty.noEnvironmentDetail"),
+      inactiveEnvironmentTitle: t("home.empty.inactiveEnvironmentTitle"),
+      inactiveEnvironmentDetail: t("home.empty.inactiveEnvironmentDetail"),
+      unsupportedTitle: t("home.empty.unsupportedTitle"),
+      unavailableTitle: t("home.empty.unavailableTitle"),
+      unavailableDetail: t("home.empty.unavailableDetail"),
+      connectingTitle: t("home.empty.connectingTitle"),
+      connectingDetail: t("home.empty.connectingDetail"),
+      noProjectsTitle: t("home.empty.noProjectsTitle"),
+      noProjectsDetail: t("home.empty.noProjectsDetail"),
+      noThreadsTitle: t("home.empty.noThreadsTitle"),
+      noThreadsDetail: t("home.empty.noThreadsDetail"),
+    },
+  );
 
   if (!hasAnyThreads) {
     return (
@@ -871,24 +946,104 @@ export function HomeScreen(props: HomeScreenProps) {
           }}
         >
           <View className="w-full max-w-[430px]">
-            <EmptyState
-              title={emptyState.title}
-              detail={emptyState.detail}
-              actionLabel={!props.catalogState.hasReadyEnvironment ? "Add environment" : undefined}
-              onAction={!props.catalogState.hasReadyEnvironment ? props.onAddConnection : undefined}
-              action={
-                Platform.OS === "android" && !props.catalogState.hasReadyEnvironment ? (
-                  <MaterialFloatingActionButton
-                    label="Add environment"
-                    icon="plus"
-                    variant="extended"
-                    tone="primary"
-                    onPress={props.onAddConnection}
-                  />
-                ) : undefined
-              }
-              variant="plain"
-            />
+            {emptyState.action === "add-environment" ? (
+              <EmptyState
+                title={emptyState.title}
+                detail={emptyState.detail}
+                actionLabel={t("home.empty.addEnvironment")}
+                onAction={props.onAddConnection}
+                action={
+                  Platform.OS === "android" ? (
+                    <MaterialFloatingActionButton
+                      label={t("home.empty.addEnvironment")}
+                      icon="plus"
+                      variant="extended"
+                      tone="primary"
+                      onPress={props.onAddConnection}
+                    />
+                  ) : undefined
+                }
+                variant="plain"
+              />
+            ) : emptyState.action === "add-project" ? (
+              <EmptyState
+                title={emptyState.title}
+                detail={emptyState.detail}
+                actionLabel={t("home.empty.addProject")}
+                onAction={props.onAddProject}
+                action={
+                  Platform.OS === "android" ? (
+                    <MaterialFloatingActionButton
+                      label={t("home.empty.addProject")}
+                      icon="plus"
+                      variant="extended"
+                      tone="primary"
+                      onPress={props.onAddProject}
+                    />
+                  ) : undefined
+                }
+                variant="plain"
+              />
+            ) : emptyState.action === "retry-environment" ? (
+              <EmptyState
+                title={emptyState.title}
+                detail={emptyState.detail}
+                actionLabel={t("home.empty.retryEnvironment")}
+                onAction={props.onRetryEnvironment}
+                action={
+                  Platform.OS === "android" ? (
+                    <MaterialFloatingActionButton
+                      label={t("home.empty.retryEnvironment")}
+                      icon="arrow.clockwise"
+                      variant="extended"
+                      tone="primary"
+                      onPress={props.onRetryEnvironment}
+                    />
+                  ) : undefined
+                }
+                variant="plain"
+              />
+            ) : emptyState.action === "open-environments" ? (
+              <EmptyState
+                title={emptyState.title}
+                detail={emptyState.detail}
+                actionLabel={t("home.empty.openEnvironments")}
+                onAction={props.onOpenEnvironments}
+                action={
+                  Platform.OS === "android" ? (
+                    <MaterialFloatingActionButton
+                      label={t("home.empty.openEnvironments")}
+                      icon="gearshape"
+                      variant="extended"
+                      tone="primary"
+                      onPress={props.onOpenEnvironments}
+                    />
+                  ) : undefined
+                }
+                variant="plain"
+              />
+            ) : emptyState.action === "new-task" ? (
+              <EmptyState
+                title={emptyState.title}
+                detail={emptyState.detail}
+                actionLabel={t("home.empty.startTask")}
+                onAction={props.onStartNewTask}
+                action={
+                  Platform.OS === "android" ? (
+                    <MaterialFloatingActionButton
+                      label={t("home.empty.startTask")}
+                      icon="plus"
+                      variant="extended"
+                      tone="primary"
+                      onPress={props.onStartNewTask}
+                    />
+                  ) : undefined
+                }
+                variant="plain"
+              />
+            ) : (
+              <EmptyState title={emptyState.title} detail={emptyState.detail} variant="plain" />
+            )}
             {emptyState.loading ? (
               <View className="mt-4 items-center">
                 <ActivityIndicator colorClassName="accent-icon-muted" />
@@ -911,26 +1066,38 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListEmpty =
     hasSearchQuery && threadSearch.isPending ? null : hasSearchQuery ? (
       <EmptyState
-        title="No results"
-        detail={`No threads matching "${props.searchQuery}".`}
+        title={t("home.threadListEmpty.noResults")}
+        detail={t("home.threadListEmpty.noResultsDetail", { query: props.searchQuery })}
+        actionLabel={t("home.threadListEmpty.clearSearch")}
+        onAction={() => props.onSearchQueryChange("")}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : v2ScopedProjectGroup !== null ? (
       <EmptyState
-        title={`No threads in ${v2ScopedProjectGroup.title}`}
-        detail="Choose another project or create a new task."
+        title={t("home.threadListEmpty.noThreadsInProject", {
+          project: v2ScopedProjectGroup.title,
+        })}
+        detail={t("home.threadListEmpty.noThreadsInProjectDetail")}
+        actionLabel={t("home.empty.startTask")}
+        onAction={props.onStartNewTask}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : selectedEnvironmentLabel ? (
       <EmptyState
-        title={`No threads in ${selectedEnvironmentLabel}`}
-        detail="Choose another environment or create a new task."
+        title={t("home.threadListEmpty.noThreadsInEnvironment", {
+          environment: selectedEnvironmentLabel,
+        })}
+        detail={t("home.threadListEmpty.noThreadsInEnvironmentDetail")}
+        actionLabel={t("home.empty.startTask")}
+        onAction={props.onStartNewTask}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     ) : (
       <EmptyState
-        title="No threads yet"
-        detail="Create a task to start a new coding session."
+        title={t("home.threadListEmpty.noThreads")}
+        detail={t("home.threadListEmpty.noThreadsDetail")}
+        actionLabel={t("home.empty.startTask")}
+        onAction={props.onStartNewTask}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     );

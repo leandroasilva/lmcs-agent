@@ -94,7 +94,7 @@ export function HomeHeader(props: HomeHeaderProps) {
       {NATIVE_MAIL_SEARCH_TOOLBAR_SUPPORTED ? null : (
         <NativeHeaderToolbar placement="bottom">
           <NativeHeaderToolbar.Menu
-            accessibilityLabel={t("threads.needsYou")}
+            accessibilityLabel={t("settings.threads.needsYou")}
             icon={
               hasCustomListOptions
                 ? "line.3.horizontal.decrease.circle.fill"
