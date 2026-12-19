@@ -185,36 +185,39 @@ export function makeLocalLlmAdapter(
                     ["read_file", "list_files"].includes(tool.function.name),
                   )
                 : agentTools;
-            yield* chatCompletionStream(
-              httpClient,
-              { ...config, model: context.model },
-              { messages: context.messages, tools, signal: controller.signal },
-            ).pipe(
-              Stream.runForEach((delta) =>
-                Effect.gen(function* () {
-                  if (delta.type === "reasoning" && delta.text) reasoningContent += delta.text;
-                  if (delta.type === "text" && delta.text) {
-                    content += delta.text;
-                    yield* emit({
-                      ...(yield* stamp(input.threadId, turnId)),
-                      type: "content.delta",
-                      payload: {
-                        streamKind: "assistant_text",
-                        delta: delta.text,
-                        contentIndex: step,
-                      },
-                    });
-                  }
-                  if (delta.toolCall && delta.type !== "toolCallEnd") {
-                    const fragment = delta.toolCall;
-                    const call = calls.get(fragment.index) ?? { id: "", name: "", arguments: "" };
-                    if (fragment.id) call.id = fragment.id;
-                    if (fragment.name) call.name += fragment.name;
-                    if (fragment.arguments) call.arguments += fragment.arguments;
-                    calls.set(fragment.index, call);
-                  }
-                }),
+            yield* Effect.raceFirst(
+              chatCompletionStream(
+                httpClient,
+                { ...config, model: context.model },
+                { messages: context.messages, tools, signal: controller.signal },
+              ).pipe(
+                Stream.runForEach((delta) =>
+                  Effect.gen(function* () {
+                    if (delta.type === "reasoning" && delta.text) reasoningContent += delta.text;
+                    if (delta.type === "text" && delta.text) {
+                      content += delta.text;
+                      yield* emit({
+                        ...(yield* stamp(input.threadId, turnId)),
+                        type: "content.delta",
+                        payload: {
+                          streamKind: "assistant_text",
+                          delta: delta.text,
+                          contentIndex: step,
+                        },
+                      });
+                    }
+                    if (delta.toolCall && delta.type !== "toolCallEnd") {
+                      const fragment = delta.toolCall;
+                      const call = calls.get(fragment.index) ?? { id: "", name: "", arguments: "" };
+                      if (fragment.id) call.id = fragment.id;
+                      if (fragment.name) call.name += fragment.name;
+                      if (fragment.arguments) call.arguments += fragment.arguments;
+                      calls.set(fragment.index, call);
+                    }
+                  }),
+                ),
               ),
+              waitForAbort(controller.signal),
             );
             const toolCalls: ToolCall[] = [...calls.values()].map((call) => ({
               id: call.id || randomUUID(),
@@ -396,5 +399,14 @@ export function makeLocalLlmAdapter(
         }),
       streamEvents: Stream.fromQueue(events),
     } satisfies Adapter;
+  });
+}
+
+function waitForAbort(signal: AbortSignal): Effect.Effect<void> {
+  return Effect.callback<void>((resume) => {
+    const onAbort = () => resume(Effect.void);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    return Effect.sync(() => signal.removeEventListener("abort", onAbort));
   });
 }

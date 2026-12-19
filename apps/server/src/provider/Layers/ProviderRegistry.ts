@@ -102,33 +102,38 @@ export function upsertProviderWorkspaceSnapshot(
   };
 }
 
-const shouldRetainMissingProviderModels = (provider: ServerProvider): boolean => {
+const shouldRetainMissingProviderModels = (
+  provider: ServerProvider,
+  nextModels: ReadonlyArray<ServerProvider["models"][number]>,
+): boolean => {
   const isCodex = provider.driver === ProviderDriverKind.make("codex");
-  if (!isCodex && provider.driver !== ProviderDriverKind.make("opencode")) {
-    return true;
+  if (isCodex) {
+    if (!provider.enabled || provider.auth.status === "unauthenticated") return false;
+    return (
+      (provider.status === "warning" && nextModels.every((model) => model.isCustom)) ||
+      (provider.status === "error" && provider.installed)
+    );
   }
-
-  if (isCodex && (!provider.enabled || provider.auth.status === "unauthenticated")) {
-    return false;
+  if (provider.driver === ProviderDriverKind.make("opencode")) {
+    return (
+      (provider.status === "warning" && !provider.installed) ||
+      (provider.status === "error" && provider.installed)
+    );
   }
-
-  // Successful discovery replaces these inventories so cached retired models disappear.
-  const isPendingInitialProbe =
-    provider.enabled && !provider.installed && provider.status === "warning";
-  const didInstalledProviderProbeFail = provider.installed && provider.status === "error";
-  return isPendingInitialProbe || didInstalledProviderProbeFail;
+  return true;
 };
 
 const shouldRetainMissingOpenCodeMetadata = (provider: ServerProvider): boolean =>
   provider.driver === ProviderDriverKind.make("opencode") &&
-  shouldRetainMissingProviderModels(provider);
+  ((provider.status === "warning" && !provider.installed) ||
+    (provider.status === "error" && provider.installed));
 
 const mergeProviderModels = (
   provider: ServerProvider,
   previousModels: ReadonlyArray<ServerProvider["models"][number]>,
   nextModels: ReadonlyArray<ServerProvider["models"][number]>,
 ): ReadonlyArray<ServerProvider["models"][number]> => {
-  const shouldRetainMissingModels = shouldRetainMissingProviderModels(provider);
+  const shouldRetainMissingModels = shouldRetainMissingProviderModels(provider, nextModels);
   // Custom rows are derived from settings and every snapshot carries the full
   // current list, so a custom model missing from `nextModels` was removed by
   // the user and must not be resurrected from the previous snapshot.
@@ -155,6 +160,17 @@ const mergeProviderModels = (
     : mergedModels;
 };
 
+const shouldRetainCodexOAuthAccount = (previous: ServerProvider, next: ServerProvider): boolean =>
+  previous.driver === ProviderDriverKind.make("codex") &&
+  next.driver === ProviderDriverKind.make("codex") &&
+  previous.auth.status === "authenticated" &&
+  previous.auth.type === "oauth-personal" &&
+  next.auth.status === "unknown" &&
+  (next.auth.type === undefined || next.auth.type === previous.auth.type) &&
+  next.enabled &&
+  next.status !== "disabled" &&
+  (next.status !== "error" || next.installed);
+
 export const mergeProviderSnapshot = (
   previousProvider: ServerProvider | undefined,
   nextProvider: ServerProvider,
@@ -162,8 +178,14 @@ export const mergeProviderSnapshot = (
   if (!previousProvider) {
     return nextProvider;
   }
+  const retainCodexAccount = shouldRetainCodexOAuthAccount(previousProvider, nextProvider);
+  const normalizeRestartProbe =
+    retainCodexAccount && nextProvider.status === "warning" && nextProvider.installed;
+  const { message: _probeMessage, ...nextWithoutMessage } = nextProvider;
   return {
-    ...nextProvider,
+    ...(normalizeRestartProbe ? nextWithoutMessage : nextProvider),
+    ...(normalizeRestartProbe ? { status: "ready" as const } : {}),
+    ...(retainCodexAccount ? { auth: previousProvider.auth } : {}),
     models: mergeProviderModels(nextProvider, previousProvider.models, nextProvider.models),
     ...(nextProvider.workspaceSnapshots !== undefined
       ? { workspaceSnapshots: nextProvider.workspaceSnapshots }

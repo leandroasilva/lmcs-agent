@@ -2,6 +2,7 @@
 // @effect-diagnostics preferSchemaOverJson:off - The provider's wire body is JSON under test.
 import { afterEach, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
@@ -108,6 +109,46 @@ it("ends a failed request instead of leaving a running turn", async () => {
           Stream.runCollect,
         );
         expect(events[0]?.payload).toMatchObject({ state: "failed" });
+        expect((yield* adapter.listSessions())[0]?.status).toBe("ready");
+      }),
+    ).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+    ),
+  );
+});
+
+it("interrupts an in-flight SSE request and settles the turn", async () => {
+  const requestStarted = await Effect.runPromise(Deferred.make<void>());
+  const fetch = vi.fn((_input: unknown, init?: RequestInit) => {
+    void Effect.runPromise(Deferred.succeed(requestStarted, undefined));
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener(
+        "abort",
+        () => reject(new DOMException("Aborted", "AbortError")),
+        { once: true },
+      );
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const adapter = yield* makeLocalLlmAdapter(config);
+        yield* adapter.startSession({ threadId, runtimeMode: "full-access" });
+        const completed = yield* adapter.streamEvents.pipe(
+          Stream.filter((event) => event.type === "turn.completed"),
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        const turn = yield* adapter.sendTurn({ threadId, input: "cancel this request" });
+        yield* Deferred.await(requestStarted);
+        yield* adapter.interruptTurn(threadId, turn.turnId);
+        const events = yield* Fiber.join(completed);
+        expect(events[0]?.payload).toMatchObject({ state: "interrupted" });
+        expect(fetch).toHaveBeenCalledOnce();
         expect((yield* adapter.listSessions())[0]?.status).toBe("ready");
       }),
     ).pipe(
