@@ -237,6 +237,7 @@ export function HomeRouteScreen() {
               params: { screen: "SettingsEnvironmentNew" },
             })
           }
+          onAddProject={() => navigation.navigate("NewTaskSheet", { screen: "AddProject" })}
           onArchiveThread={archiveThread}
           onDeleteThread={confirmDeleteThread}
           onSettleThread={settleThread}

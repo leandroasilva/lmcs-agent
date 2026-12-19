@@ -220,6 +220,8 @@
     "showMore_other": "Mostrar mais {{count}}",
     "empty": {
       "noProjects": "Nenhum projeto ainda",
+      "noProjectsDescription": "Escolha uma pasta local, clone um repositório ou use um ambiente conectado para iniciar sua primeira conversa.",
+      "chooseProjectSource": "Escolher origem do projeto",
       "addProject": "Adicionar projeto",
       "noThreads": "Nenhuma thread ainda",
       "noThreadsInProject": "Ainda não há threads em {{project}}"
@@ -301,6 +303,10 @@
     }
   },
   "chat": {
+    "gitActions": {
+      "changes": "Alterações",
+      "publishReview": "Publicar e revisar"
+    },
     "actions": {
       "submitting": "Enviando...",
       "submit": "Enviar",
@@ -1963,6 +1969,33 @@
           "badge": "Acesso antecipado"
         }
       },
+      "localLlm": {
+        "fields": {
+          "baseUrl": {
+            "label": "Endpoint da API",
+            "description": "Informe a URL acessível pela máquina que executa este ambiente LMCS. Exemplo llama.cpp: http://localhost:8080/v1; DeepSeek: https://api.deepseek.com/v1.",
+            "placeholder": "http://localhost:8080/v1"
+          },
+          "apiKey": {
+            "label": "Chave da API",
+            "description": "Necessária em APIs hospedadas como DeepSeek. Deixe vazia para servidores locais sem autenticação.",
+            "placeholder": "Opcional"
+          },
+          "model": {
+            "label": "ID do modelo",
+            "description": "Use o ID retornado pela rota /v1/models do endpoint.",
+            "placeholder": "Ex.: llama3 ou deepseek-chat"
+          },
+          "apiFormat": {
+            "label": "Formato da API",
+            "description": "Escolha o formato de requisição aceito pelo servidor.",
+            "options": {
+              "openai": "Compatível com OpenAI",
+              "anthropic": "Anthropic Messages"
+            }
+          }
+        }
+      },
       "instance": {
         "connectionCheckTitle": "Conexão",
         "connectionCheckDescription": "Verifique este endpoint e atualize os modelos disponíveis.",
@@ -2022,13 +2055,13 @@
         "updateRequiredDescription": "Atualize este ambiente para gerenciar o {{provider}}.",
         "phases": {
           "browser": {
-            "idle": "Entre com sua conta Google.",
-            "starting": "Iniciando login com Google.",
-            "waiting": "Aguardando login com Google.",
-            "verifying": "Verificando login com Google e modelos disponíveis.",
-            "succeeded": "Login com Google concluído.",
-            "failed": "Falha no login com Google.",
-            "cancelled": "Login com Google cancelado."
+            "idle": "Entre com a conta do provedor.",
+            "starting": "Iniciando login pelo navegador.",
+            "waiting": "Aguardando login pelo navegador.",
+            "verifying": "Verificando o login e os modelos disponíveis.",
+            "succeeded": "Login pelo navegador concluído.",
+            "failed": "Falha no login pelo navegador.",
+            "cancelled": "Login pelo navegador cancelado."
           },
           "credential": {
             "idle": "Conecte com as credenciais nas configurações do provedor.",
@@ -2041,7 +2074,9 @@
           }
         },
         "readingStatus": "Lendo o status de login.",
-        "signedInGoogle": "Conectado com Google.",
+        "browserSignInTitle": "Login pelo navegador",
+        "credentialsTitle": "Credenciais do provedor",
+        "signedInBrowser": "Login concluído.",
         "connected": "Conectado.",
         "runtimeDescription": "Instale e gerencie o {{provider}}.",
         "customBinaryNote": "Usa o caminho de binário personalizado abaixo. A instalação mantém esse caminho.",

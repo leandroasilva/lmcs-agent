@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { ProviderDriverKind } from "@lmcstools/core";
 import type {
   ProviderSettingsFormAnnotation,
   ProviderSettingsFormControl,
@@ -11,6 +13,7 @@ import type {
 } from "@lmcstools/core";
 
 import { cn } from "../../../lib/utils";
+import { translateDynamic } from "../../../i18n";
 import { DraftInput } from "../../ui/draft-input";
 import { Input } from "../../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
@@ -411,7 +414,32 @@ export function ProviderSettingsForm({
   variant,
   onChange,
 }: ProviderSettingsFormProps) {
-  const fields = useMemo(() => deriveProviderSettingsFields(definition), [definition]);
+  useTranslation();
+  const derivedFields = useMemo(() => deriveProviderSettingsFields(definition), [definition]);
+  const fields =
+    definition.value === ProviderDriverKind.make("localLlm")
+      ? derivedFields.map((field) => {
+          const key = `settings.providers.localLlm.fields.${field.key}`;
+          return {
+            ...field,
+            label: translateDynamic(`${key}.label`, field.label),
+            ...(field.description
+              ? { description: translateDynamic(`${key}.description`, field.description) }
+              : {}),
+            ...(field.placeholder
+              ? { placeholder: translateDynamic(`${key}.placeholder`, field.placeholder) }
+              : {}),
+            ...(field.options
+              ? {
+                  options: field.options.map((option) => ({
+                    ...option,
+                    label: translateDynamic(`${key}.options.${option.value}`, option.label),
+                  })),
+                }
+              : {}),
+          };
+        })
+      : derivedFields;
 
   if (fields.length === 0) {
     return null;

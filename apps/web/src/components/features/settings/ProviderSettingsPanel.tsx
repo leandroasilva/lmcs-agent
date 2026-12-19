@@ -143,6 +143,21 @@ function configuredBinaryPath(config: unknown): string {
   return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
 }
 
+function configuredAuthMethod(
+  config: unknown,
+): "oauth-personal" | "oauth-business" | "api-key" | "credentials" {
+  if (config === null || typeof config !== "object" || !("authMethod" in config)) {
+    return "credentials";
+  }
+  const authMethod = config.authMethod;
+  return authMethod === "oauth-personal" ||
+    authMethod === "oauth-business" ||
+    authMethod === "api-key" ||
+    authMethod === "credentials"
+    ? authMethod
+    : "credentials";
+}
+
 function ProviderLastChecked({ lastCheckedAt }: { lastCheckedAt: string | null }) {
   useRelativeTimeTick();
   const { t } = useTranslation();
@@ -999,7 +1014,21 @@ export function EnvironmentProviderSettings({
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
         onSelect={mode === "list" ? () => setSelectedInstanceId(row.instanceId) : undefined}
         readOnly={readOnly}
-        setup={null}
+        setup={
+          mode === "editor" && liveProvider ? (
+            <ProviderSetupSection
+              environmentId={environmentId}
+              environmentLabel={environmentLabel}
+              instanceId={row.instanceId}
+              provider={liveProvider}
+              authMethod={configuredAuthMethod(row.instance.config)}
+              binaryPath={configuredBinaryPath(row.instance.config)}
+              enabled={resolveProviderInstanceEnabled(row.instance)}
+              readOnly={readOnly}
+              onEnable={() => updateProviderInstance(row, { ...row.instance, enabled: true })}
+            />
+          ) : undefined
+        }
         onUpdate={(next) => {
           const wasEnabled = resolveProviderInstanceEnabled(row.instance);
           const isDisabling = next.enabled === false && wasEnabled;

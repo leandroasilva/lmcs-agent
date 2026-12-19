@@ -1,5 +1,6 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Animated, Platform, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/AppSymbol";
@@ -30,7 +31,17 @@ const FADE_IN_MS = 250;
  */
 function useDelayedConnectionStatus(): WorkspaceConnectionStatusPresentation | null {
   const { state } = useWorkspaceState();
-  const presentation = workspaceConnectionStatusPresentation(state);
+  const { t } = useTranslation();
+  const presentation = workspaceConnectionStatusPresentation(state, {
+    offline: t("home.connectionStatus.offline"),
+    reconnectingEnvironment: (label) =>
+      t("home.connectionStatus.reconnectingEnvironment", { environment: label }),
+    reconnectingEnvironments: (count) =>
+      t("home.connectionStatus.reconnectingEnvironments", { count }),
+    syncingThreads: t("home.connectionStatus.syncingThreads"),
+    loadingThreads: t("home.connectionStatus.loadingThreads"),
+    notConnected: t("home.connectionStatus.notConnected"),
+  });
   const hasStatus = presentation !== null;
   const [visible, setVisible] = useState(false);
 
@@ -104,6 +115,7 @@ export function WorkspaceConnectionTitle(props: {
   /** Space available beside the native header actions. */
   readonly maxWidth?: number;
 }) {
+  const { t } = useTranslation();
   const status = useDelayedConnectionStatus();
   const size = props.size ?? "navbar";
   const { scale } = useAndroidControlSizing();
@@ -121,7 +133,7 @@ export function WorkspaceConnectionTitle(props: {
   return (
     <StatusFadeIn grow={props.grow} maxWidth={props.maxWidth}>
       <Pressable
-        accessibilityHint="Opens environment settings"
+        accessibilityHint={t("home.connectionStatus.openSettingsHint")}
         accessibilityLabel={status.label}
         accessibilityRole="button"
         disabled={props.onPress === undefined}

@@ -28,6 +28,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { useTranslation } from "react-i18next";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -35,7 +36,6 @@ import {
   CloudUploadIcon,
   GitBranchPlusIcon,
   GitCommitIcon,
-  GitMergeIcon,
   InfoIcon,
   LockIcon,
   GlobeIcon,
@@ -69,6 +69,7 @@ import {
 } from "./GitActionsControl.logic";
 import { WizardPopup, WizardHeader, WizardSteps, WizardPanel, WizardFooter } from "../ui/wizard";
 import { StartTruncatedPath } from "../features/files/StartTruncatedPath";
+import { PullRequestGlyph } from "../features/pullRequest/pullRequestIcons";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
@@ -84,6 +85,8 @@ import { Group, GroupSeparator } from "~/components/ui/group";
 import { Input } from "~/components/ui/input";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuItemLabel,
   MenuPopup,
@@ -398,7 +401,7 @@ function GitActionItemIcon({
 }) {
   if (icon === "commit") return <GitCommitIcon />;
   if (icon === "push") return <CloudUploadIcon />;
-  if (icon === "merge") return <GitMergeIcon />;
+  if (icon === "merge") return <PullRequestGlyph.merged />;
   return <SourceControlIcon />;
 }
 
@@ -970,6 +973,7 @@ export default function GitActionsControl({
   draftId,
   onOpenPullRequest,
 }: GitActionsControlProps) {
+  const { t } = useTranslation();
   const updateThreadMetadata = useAtomCommand(
     threadEnvironment.updateMetadata,
     "thread branch metadata update",
@@ -1841,75 +1845,93 @@ export default function GitActionsControl({
       );
     })();
   };
-  const gitItems = (
-    <>
-      {gitActionMenuItems.map((item) => {
-        const disabledReason = getMenuActionDisabledReason({
-          item,
-          gitStatus: gitStatusForActions,
-          isBusy: isGitActionRunning,
-          hasPrimaryRemote,
-        });
-        if (item.disabled && disabledReason && presentation === "menu") {
-          return (
-            <div key={`${item.id}-${item.label}`}>
-              <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
-                <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
-                <MenuItemLabel>{item.label}</MenuItemLabel>
-              </MenuItem>
-              <p className="max-w-64 px-2 pb-2 text-xs text-muted-foreground">{disabledReason}</p>
-            </div>
-          );
-        }
-        if (item.disabled && disabledReason) {
-          return (
-            <Popover key={`${item.id}-${item.label}`}>
-              <PopoverTrigger
-                openOnHover
-                nativeButton={false}
-                render={<span className="block w-max cursor-not-allowed" />}
-              >
-                <MenuItem
-                  density={presentation === "menu" ? "touch" : "default"}
-                  className="w-full"
-                  disabled
-                >
-                  <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
-                  <MenuItemLabel>{item.label}</MenuItemLabel>
-                </MenuItem>
-              </PopoverTrigger>
-              <PopoverPopup tooltipStyle side="left" align="center">
-                {disabledReason}
-              </PopoverPopup>
-            </Popover>
-          );
-        }
-
-        return (
-          <MenuItem
-            density={presentation === "menu" ? "touch" : "default"}
-            key={`${item.id}-${item.label}`}
-            disabled={item.disabled}
-            onClick={() => {
-              openDialogForMenuItem(item);
-            }}
-          >
+  const renderGitActionItem = (item: GitActionMenuItem) => {
+    const disabledReason = getMenuActionDisabledReason({
+      item,
+      gitStatus: gitStatusForActions,
+      isBusy: isGitActionRunning,
+      hasPrimaryRemote,
+    });
+    if (item.disabled && disabledReason && presentation === "menu") {
+      return (
+        <div key={`${item.id}-${item.label}`}>
+          <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
             <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
             <MenuItemLabel>{item.label}</MenuItemLabel>
           </MenuItem>
-        );
-      })}
-      {canPublishRepository ? (
-        <MenuItem
-          density={presentation === "menu" ? "touch" : "default"}
-          disabled={isGitActionRunning}
-          onClick={() => {
-            setIsPublishDialogOpen(true);
-          }}
-        >
-          <CloudUploadIcon />
-          <MenuItemLabel>Publish repository...</MenuItemLabel>
-        </MenuItem>
+          <p className="max-w-64 px-2 pb-2 text-xs text-muted-foreground">{disabledReason}</p>
+        </div>
+      );
+    }
+    if (item.disabled && disabledReason) {
+      return (
+        <Popover key={`${item.id}-${item.label}`}>
+          <PopoverTrigger
+            openOnHover
+            nativeButton={false}
+            render={<span className="block w-max cursor-not-allowed" />}
+          >
+            <MenuItem
+              density={presentation === "menu" ? "touch" : "default"}
+              className="w-full"
+              disabled
+            >
+              <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
+              <MenuItemLabel>{item.label}</MenuItemLabel>
+            </MenuItem>
+          </PopoverTrigger>
+          <PopoverPopup tooltipStyle side="left" align="center">
+            {disabledReason}
+          </PopoverPopup>
+        </Popover>
+      );
+    }
+
+    return (
+      <MenuItem
+        density={presentation === "menu" ? "touch" : "default"}
+        key={`${item.id}-${item.label}`}
+        disabled={item.disabled}
+        onClick={() => {
+          openDialogForMenuItem(item);
+        }}
+      >
+        <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
+        <MenuItemLabel>{item.label}</MenuItemLabel>
+      </MenuItem>
+    );
+  };
+  const changeItems = gitActionMenuItems.filter(
+    (item) => item.id === "commit" || item.id === "merge",
+  );
+  const publishReviewItems = gitActionMenuItems.filter(
+    (item) => item.id === "push" || item.id === "pr",
+  );
+  const gitItems = (
+    <>
+      {changeItems.length > 0 ? (
+        <MenuGroup>
+          <MenuGroupLabel>{t("chat.gitActions.changes")}</MenuGroupLabel>
+          {changeItems.map(renderGitActionItem)}
+        </MenuGroup>
+      ) : null}
+      {publishReviewItems.length > 0 || canPublishRepository ? (
+        <MenuGroup>
+          <MenuGroupLabel>{t("chat.gitActions.publishReview")}</MenuGroupLabel>
+          {publishReviewItems.map(renderGitActionItem)}
+          {canPublishRepository ? (
+            <MenuItem
+              density={presentation === "menu" ? "touch" : "default"}
+              disabled={isGitActionRunning}
+              onClick={() => {
+                setIsPublishDialogOpen(true);
+              }}
+            >
+              <CloudUploadIcon />
+              <MenuItemLabel>Publish repository...</MenuItemLabel>
+            </MenuItem>
+          ) : null}
+        </MenuGroup>
       ) : null}
       {gitStatusForActions?.refName === null && (
         <p className="px-2 py-1.5 text-xs text-warning">
@@ -1965,21 +1987,39 @@ export default function GitActionsControl({
           <MenuSubPopup>{gitItems}</MenuSubPopup>
         </MenuSub>
       ) : (
-        <Menu
-          onOpenChange={(open) => {
-            if (open) requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
-          }}
-        >
-          <MenuTrigger
-            render={<Button aria-label="Git actions" size="xs" variant="outline" />}
-            disabled={isGitActionRunning}
+        <Group aria-label="Git actions" className="min-w-0">
+          <Button
+            size="xs"
+            variant="outline"
+            className="min-w-0 max-w-44"
+            disabled={
+              isGitActionRunning || (quickAction.disabled && quickAction.kind !== "show_hint")
+            }
+            title={quickActionDisabledReason ?? undefined}
+            onClick={runQuickAction}
           >
-            <GitCommitIcon aria-hidden="true" className="size-3.5" />
-            <span>Git</span>
-            <ChevronDownIcon aria-hidden="true" className="size-3.5" />
-          </MenuTrigger>
-          <MenuPopup align="end">{gitItems}</MenuPopup>
-        </Menu>
+            <GitQuickActionIcon
+              quickAction={quickAction}
+              SourceControlIcon={SourceControlIcon}
+              className="size-3.5 shrink-0"
+            />
+            <span className="truncate">{quickAction.label}</span>
+          </Button>
+          <GroupSeparator />
+          <Menu
+            onOpenChange={(open) => {
+              if (open) requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+            }}
+          >
+            <MenuTrigger
+              render={<Button aria-label="More Git actions" size="xs" variant="outline" />}
+              disabled={isGitActionRunning}
+            >
+              <ChevronDownIcon aria-hidden="true" className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">{gitItems}</MenuPopup>
+          </Menu>
+        </Group>
       )}
 
       <Dialog
