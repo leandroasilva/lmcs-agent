@@ -147,8 +147,16 @@ export const make = Effect.gen(function* () {
   const resolveTextGeneration = (
     operation: TextGenerationOp,
     instanceId: ProviderInstanceId,
-  ): Effect.Effect<TextGeneration.TextGeneration["Service"], TextGenerationError> =>
+  ): Effect.Effect<TextGeneration["Service"], TextGenerationError> =>
     settingsService.getSettings.pipe(
+      Effect.mapError(
+        (cause) =>
+          new TextGenerationError({
+            operation,
+            detail: "Failed to read text generation settings.",
+            cause,
+          }),
+      ),
       Effect.map((settings) => settings.textGenerationApi),
       Effect.flatMap((apiConfig) =>
         isTextGenerationApiConfigured(apiConfig)

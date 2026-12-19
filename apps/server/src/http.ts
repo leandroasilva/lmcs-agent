@@ -28,6 +28,7 @@ import * as HttpApiBuilder from "effect/unstable/httpapi/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/unstable/observability";
 
 import * as ServerConfig from "./config.ts";
+import * as ServerSettings from "./serverSettings.ts";
 import { ASSET_ROUTE_PREFIX, resolveAsset } from "./assets/AssetAccess.ts";
 import { githubMediaResponse } from "./assets/GitHubMediaFetch.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -320,9 +321,9 @@ export const otlpTracesProxyRouteLayer = HttpRouter.add(
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const config = yield* ServerConfig.ServerConfig;
-    const otlpTracesUrl = config.otlpTracesUrl;
-    const otlpHeaders = config.otlpTracesExport.headers;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const settings = yield* serverSettings.getSettings;
+    const otlpTracesUrl = settings.observability.otlpTracesUrl || undefined;
     const browserTraceCollector = yield* BrowserTraceCollector.BrowserTraceCollector;
     const httpClient = yield* HttpClient.HttpClient;
     const serialization = yield* OtlpSerialization.OtlpSerialization;
@@ -348,7 +349,6 @@ export const otlpTracesProxyRouteLayer = HttpRouter.add(
     return yield* httpClient
       .post(otlpTracesUrl, {
         body: serialization.traces(bodyJson),
-        headers: otlpHeaders,
       })
       .pipe(
         Effect.flatMap(HttpClientResponse.filterStatusOk),

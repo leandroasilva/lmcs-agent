@@ -1776,16 +1776,18 @@ const makeWsRpcLayer = (
             observability: {
               logsDirectoryPath: config.logsDir,
               localTracingEnabled: true,
-              ...(config.otlpTracesUrl !== undefined
-                ? { otlpTracesUrl: config.otlpTracesUrl }
+              ...(settings.observability.otlpTracesUrl
+                ? { otlpTracesUrl: settings.observability.otlpTracesUrl }
                 : {}),
-              otlpTracesEnabled: config.otlpTracesUrl !== undefined,
-              ...(config.otlpMetricsUrl !== undefined
-                ? { otlpMetricsUrl: config.otlpMetricsUrl }
+              otlpTracesEnabled: settings.observability.otlpTracesUrl.length > 0,
+              ...(settings.observability.otlpMetricsUrl
+                ? { otlpMetricsUrl: settings.observability.otlpMetricsUrl }
                 : {}),
-              otlpMetricsEnabled: config.otlpMetricsUrl !== undefined,
-              ...(config.otlpLogsUrl !== undefined ? { otlpLogsUrl: config.otlpLogsUrl } : {}),
-              otlpLogsEnabled: config.otlpLogsUrl !== undefined,
+              otlpMetricsEnabled: settings.observability.otlpMetricsUrl.length > 0,
+              ...(settings.observability.otlpLogsUrl
+                ? { otlpLogsUrl: settings.observability.otlpLogsUrl }
+                : {}),
+              otlpLogsEnabled: settings.observability.otlpLogsUrl.length > 0,
             },
             settings,
             shellResumeCompletionMarker: true,
