@@ -1,4 +1,10 @@
 import * as Effect from "effect/Effect";
+import * as Cause from "effect/Cause";
+import * as HttpClient from "effect/unstable/http/HttpClient";
+import * as HttpClientRequest from "effect/unstable/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/unstable/http/HttpClientResponse";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 export type ApiFormat = "openai" | "anthropic";
@@ -13,6 +19,7 @@ export interface LocalLlmClientConfig {
 export interface ChatMessage {
   readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string | ReadonlyArray<ContentPart>;
+  readonly reasoningContent?: string;
   readonly toolCallId?: string;
   readonly toolCalls?: ReadonlyArray<ToolCall>;
 }
@@ -40,6 +47,7 @@ export interface ToolDefinition {
 }
 
 export interface ChatCompletionRequest {
+  readonly signal?: AbortSignal;
   readonly messages: ReadonlyArray<ChatMessage>;
   readonly tools?: ReadonlyArray<ToolDefinition>;
   readonly stream?: boolean;
@@ -48,7 +56,7 @@ export interface ChatCompletionRequest {
 }
 
 export interface ChatCompletionDelta {
-  readonly type: "text" | "toolCallStart" | "toolCallDelta" | "toolCallEnd" | "done";
+  readonly type: "text" | "reasoning" | "toolCallStart" | "toolCallDelta" | "toolCallEnd" | "done";
   readonly text?: string;
   readonly toolCall?: {
     readonly index: number;
@@ -68,10 +76,54 @@ export interface ModelInfo {
   readonly object?: string;
 }
 
+const ModelListEntry = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  object: Schema.optional(Schema.String),
+});
+
+const ModelListResponse = Schema.Struct({
+  data: Schema.optional(Schema.Array(ModelListEntry)),
+  models: Schema.optional(Schema.Array(ModelListEntry)),
+});
+
+function decodeModelListResponse(value: unknown): ReadonlyArray<ModelInfo> {
+  const decoded = Schema.decodeUnknownOption(ModelListResponse)(value);
+  if (Option.isNone(decoded)) throw ModelListingUnsupportedError.make();
+  const entries = decoded.value.data ?? decoded.value.models;
+  if (entries === undefined) throw ModelListingUnsupportedError.make();
+  return entries.flatMap((entry) => {
+    const id = (entry.id ?? entry.name)?.trim();
+    return id ? [{ id, ...(entry.object === undefined ? {} : { object: entry.object }) }] : [];
+  });
+}
+
 const DEFAULT_TIMEOUT_MS = 180_000;
 
+export class ModelListingUnsupportedError extends Schema.TaggedError<ModelListingUnsupportedError>()(
+  "ModelListingUnsupportedError",
+  { message: Schema.String },
+) {
+  static override readonly make = () =>
+    new ModelListingUnsupportedError({
+      message: "The API endpoint does not provide a usable model listing.",
+    });
+}
+
+class LocalLlmApiError extends Schema.TaggedError<LocalLlmApiError>()("LocalLlmApiError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+
+function apiRequestError(error: unknown, fallback: string): LocalLlmApiError {
+  return new LocalLlmApiError({
+    message: error instanceof Error ? error.message : fallback,
+    ...(error === undefined ? {} : { cause: error }),
+  });
+}
+
 function buildUrl(baseUrl: string, path: string): string {
-  const base = baseUrl.replace(/\/+$/, "");
+  const base = baseUrl.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
   return `${base}${path}`;
 }
 
@@ -79,6 +131,7 @@ function buildHeaders(apiKey: string, apiFormat: ApiFormat): Record<string, stri
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
+  if (apiFormat === "anthropic") headers["anthropic-version"] = "2023-06-01";
   if (apiKey.length > 0) {
     if (apiFormat === "anthropic") {
       headers["x-api-key"] = apiKey;
@@ -99,6 +152,7 @@ function buildOpenAiBody(
     messages: request.messages.map((m) => ({
       role: m.role,
       content: m.content,
+      ...(m.reasoningContent ? { reasoning_content: m.reasoningContent } : {}),
       ...(m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
       ...(m.toolCalls ? { tool_calls: m.toolCalls } : {}),
     })),
@@ -152,9 +206,23 @@ function buildAnthropicBody(
           ],
         };
       }
+      const content =
+        typeof m.content === "string"
+          ? m.content
+          : m.content.map((part) => {
+              if (part.type === "text") return { type: "text", text: part.text };
+              const match = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(
+                part.image_url.url,
+              );
+              if (!match) return { type: "text", text: "[Unsupported image data]" };
+              return {
+                type: "image",
+                source: { type: "base64", media_type: match[1], data: match[2] },
+              };
+            });
       return {
         role: m.role === "tool" ? ("user" as const) : m.role,
-        content: m.content,
+        content,
       };
     }),
   };
@@ -176,57 +244,71 @@ function getEndpointPath(apiFormat: ApiFormat): string {
 }
 
 export function fetchModels(
+  httpClient: HttpClient.HttpClient,
   config: LocalLlmClientConfig,
-): Effect.Effect<ReadonlyArray<ModelInfo>, Error> {
-  return Effect.tryPromise({
-    try: () =>
-      fetch(buildUrl(config.baseUrl, "/v1/models"), {
-        method: "GET",
-        headers: buildHeaders(config.apiKey, "openai"),
-        signal: AbortSignal.timeout(10_000),
-      }).then(async (response) => {
-        if (!response.ok) {
-          const body = await response.text().catch(() => "");
-          throw new Error(`Failed to fetch models (${response.status}): ${body}`);
-        }
-        return response.json() as Promise<{ data: ModelInfo[] }>;
-      }),
-    catch: (error) => (error instanceof Error ? error : new Error("Failed to fetch models")),
-  }).pipe(
-    Effect.map((result) => result.data),
-    Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`),
+): Effect.Effect<
+  ReadonlyArray<ModelInfo>,
+  LocalLlmApiError | ModelListingUnsupportedError | Cause.TimeoutError
+> {
+  const request = HttpClientRequest.get(buildUrl(config.baseUrl, "/v1/models")).pipe(
+    HttpClientRequest.setHeaders(buildHeaders(config.apiKey, config.apiFormat)),
   );
+  return Effect.gen(function* () {
+    const response = yield* httpClient
+      .execute(request)
+      .pipe(Effect.mapError((error) => apiRequestError(error, "Failed to fetch models")));
+    if (response.status < 200 || response.status >= 300) {
+      const body = yield* response.text.pipe(Effect.catch(() => Effect.succeed("")));
+      if ([404, 405, 501].includes(response.status))
+        return yield* ModelListingUnsupportedError.make();
+      return yield* new LocalLlmApiError({
+        message: `Failed to fetch models (${response.status}): ${body}`,
+      });
+    }
+    const value = yield* response.json.pipe(
+      Effect.mapError((error) => apiRequestError(error, "Failed to decode model list")),
+    );
+    try {
+      return decodeModelListResponse(value);
+    } catch (error) {
+      return yield* apiRequestError(error, "Failed to decode model list");
+    }
+  }).pipe(Effect.timeout(`${10_000} millis`));
 }
 
 export function chatCompletion(
+  httpClient: HttpClient.HttpClient,
   config: LocalLlmClientConfig,
   request: ChatCompletionRequest,
-): Effect.Effect<ChatCompletionResponse, Error> {
+): Effect.Effect<ChatCompletionResponse, LocalLlmApiError | Cause.TimeoutError> {
   const url = buildUrl(config.baseUrl, getEndpointPath(config.apiFormat));
   const body =
     config.apiFormat === "anthropic"
       ? buildAnthropicBody(config, request)
       : buildOpenAiBody(config, request);
 
-  return Effect.tryPromise({
-    try: () =>
-      fetch(url, {
-        method: "POST",
-        headers: buildHeaders(config.apiKey, config.apiFormat),
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
-      }).then(async (response) => {
-        if (!response.ok) {
-          const responseBody = await response.text().catch(() => "");
-          throw new Error(`API request failed (${response.status}): ${responseBody}`);
-        }
-        return response.json() as Promise<Record<string, unknown>>;
-      }),
-    catch: (error) => (error instanceof Error ? error : new Error("API request failed")),
-  }).pipe(
-    Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`),
-    Effect.map((response) => parseCompletionResponse(response, config.apiFormat)),
+  const httpRequest = HttpClientRequest.post(url).pipe(
+    HttpClientRequest.setHeaders(buildHeaders(config.apiKey, config.apiFormat)),
+    HttpClientRequest.bodyJsonUnsafe(body),
   );
+  return Effect.gen(function* () {
+    const response = yield* httpClient
+      .execute(httpRequest)
+      .pipe(Effect.mapError((error) => apiRequestError(error, "API request failed")));
+    if (response.status < 200 || response.status >= 300) {
+      const responseBody = yield* response.text.pipe(Effect.catch(() => Effect.succeed("")));
+      return yield* new LocalLlmApiError({
+        message: `API request failed (${response.status}): ${responseBody}`,
+      });
+    }
+    const value = yield* response.json.pipe(
+      Effect.mapError((error) => apiRequestError(error, "Failed to decode API response")),
+    );
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return yield* new LocalLlmApiError({ message: "API response must be a JSON object" });
+    }
+    return parseCompletionResponse(value as Record<string, unknown>, config.apiFormat);
+  }).pipe(Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`));
 }
 
 function parseCompletionResponse(
@@ -272,76 +354,44 @@ function parseCompletionResponse(
 }
 
 export function chatCompletionStream(
+  httpClient: HttpClient.HttpClient,
   config: LocalLlmClientConfig,
   request: ChatCompletionRequest,
-): Stream.Stream<ChatCompletionDelta, Error> {
+): Stream.Stream<ChatCompletionDelta, LocalLlmApiError | Cause.TimeoutError> {
   const url = buildUrl(config.baseUrl, getEndpointPath(config.apiFormat));
   const body =
     config.apiFormat === "anthropic"
       ? buildAnthropicBody(config, { ...request, stream: true })
       : buildOpenAiBody(config, { ...request, stream: true });
 
-  return Stream.async<ChatCompletionDelta, Error>((emit) =>
+  const httpRequest = HttpClientRequest.post(url).pipe(
+    HttpClientRequest.setHeaders(buildHeaders(config.apiKey, config.apiFormat)),
+    HttpClientRequest.bodyJsonUnsafe(body),
+  );
+  return Stream.unwrap(
     Effect.gen(function* () {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-
-      try {
-        const response = yield* Effect.tryPromise({
-          try: () =>
-            fetch(url, {
-              method: "POST",
-              headers: buildHeaders(config.apiKey, config.apiFormat),
-              body: JSON.stringify(body),
-              signal: controller.signal,
-            }),
-          catch: (error) => (error instanceof Error ? error : new Error("Stream request failed")),
-        });
-
-        if (!response.ok) {
-          const responseBody = yield* Effect.tryPromise({
-            try: () => response.text(),
-            catch: () => new Error("Failed to read error response"),
-          });
-          emit(new Error(`Stream request failed (${response.status}): ${responseBody}`));
-          return;
-        }
-
-        if (!response.body) {
-          emit(new Error("Response body is null"));
-          return;
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        while (true) {
-          const { done, value } = yield* Effect.tryPromise({
-            try: () => reader.read(),
-            catch: (error) => (error instanceof Error ? error : new Error("Stream read failed")),
-          });
-
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            const deltas = parseSseLine(line, config.apiFormat);
-            for (const delta of deltas) {
-              emit(delta);
-            }
-          }
-        }
-
-        emit({ type: "done" });
-      } catch (error) {
-        emit(error instanceof Error ? error : new Error("Stream failed"));
-      } finally {
-        clearTimeout(timeoutId);
+      const response = httpClient.execute(httpRequest).pipe(
+        Effect.timeout(`${DEFAULT_TIMEOUT_MS} millis`),
+        Effect.mapError((error) => apiRequestError(error, "API request failed")),
+      );
+      const result = yield* response;
+      if (result.status < 200 || result.status >= 300) {
+        const responseBody = yield* result.text.pipe(Effect.catch(() => Effect.succeed("")));
+        return Stream.fail(
+          new LocalLlmApiError({
+            message: `API request failed (${result.status}): ${responseBody}`,
+          }),
+        );
       }
+      const stream = HttpClientResponse.stream(Effect.succeed(result)).pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.takeUntil((line) => line.trim() === "data: [DONE]"),
+        Stream.flatMap((line) => Stream.fromIterable(parseSseLine(line, config.apiFormat))),
+        Stream.concat(Stream.succeed({ type: "done" } as const)),
+        Stream.mapError((error) => apiRequestError(error, "API stream failed")),
+      );
+      return stream;
     }),
   );
 }
@@ -350,8 +400,8 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
   const deltas: ChatCompletionDelta[] = [];
 
   if (apiFormat === "anthropic") {
-    if (!line.startsWith("data: ")) return deltas;
-    const data = line.slice(6).trim();
+    if (!line.startsWith("data:")) return deltas;
+    const data = line.slice(5).trim();
     if (data === "[DONE]") return deltas;
 
     try {
@@ -401,8 +451,8 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
   }
 
   // OpenAI format
-  if (!line.startsWith("data: ")) return deltas;
-  const data = line.slice(6).trim();
+  if (!line.startsWith("data:")) return deltas;
+  const data = line.slice(5).trim();
   if (data === "[DONE]") return deltas;
 
   try {
@@ -410,6 +460,8 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
     const choices = chunk.choices as Array<Record<string, unknown>> | undefined;
     const delta = choices?.[0]?.delta as Record<string, unknown> | undefined;
     if (!delta) return deltas;
+    if (typeof delta.reasoning_content === "string")
+      deltas.push({ type: "reasoning", text: delta.reasoning_content });
 
     if (typeof delta.content === "string" && delta.content.length > 0) {
       deltas.push({ type: "text", text: delta.content });
@@ -426,7 +478,7 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
             toolCall: {
               index,
               id: tc.id as string,
-              name: fn?.name as string | undefined,
+              ...(typeof fn?.name === "string" ? { name: fn.name } : {}),
             },
           });
         }
@@ -436,7 +488,6 @@ function parseSseLine(line: string, apiFormat: ApiFormat): ChatCompletionDelta[]
             toolCall: { index, arguments: fn.arguments as string },
           });
         }
-        deltas.push({ type: "toolCallEnd", toolCall: { index } });
       }
     }
   } catch {

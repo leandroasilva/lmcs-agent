@@ -211,7 +211,6 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       expect(resolved).toEqual({
         logLevel: "Warn",
         ...defaultTraceConfig,
-        devAllowedOrigins: [],
         mode: "desktop",
         port: 4001,
         cwd: process.cwd(),

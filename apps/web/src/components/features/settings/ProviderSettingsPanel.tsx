@@ -627,6 +627,10 @@ export function EnvironmentProviderSettings({
     reportFailure: false,
   });
   const [isRefreshingProviders, setIsRefreshingProviders] = useState(false);
+  const [refreshingProviderInstanceIds, setRefreshingProviderInstanceIds] = useState<
+    ReadonlySet<ProviderInstanceId>
+  >(() => new Set());
+  const refreshingProviderInstanceIdsRef = useRef(new Set<ProviderInstanceId>());
   const [isAddInstanceDialogOpen, setIsAddInstanceDialogOpen] = useState(false);
   const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | null>(
     targetInstanceId ?? null,
@@ -692,6 +696,36 @@ export function EnvironmentProviderSettings({
       }
     })();
   }, [environmentId, refreshServerProviders]);
+
+  const refreshProviderInstance = useCallback(
+    async (instanceId: ProviderInstanceId) => {
+      if (refreshingProviderInstanceIdsRef.current.has(instanceId)) return;
+      refreshingProviderInstanceIdsRef.current.add(instanceId);
+      setRefreshingProviderInstanceIds((previous) => new Set(previous).add(instanceId));
+      try {
+        const result = await refreshServerProviders({
+          environmentId,
+          input: { instanceId, refreshModels: true },
+        });
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          console.warn("Failed to check provider connection", {
+            operation: "refresh-provider-connection",
+            environmentId,
+            instanceId,
+            ...safeErrorLogAttributes(squashAtomCommandFailure(result)),
+          });
+        }
+      } finally {
+        refreshingProviderInstanceIdsRef.current.delete(instanceId);
+        setRefreshingProviderInstanceIds((previous) => {
+          const next = new Set(previous);
+          next.delete(instanceId);
+          return next;
+        });
+      }
+    },
+    [environmentId, refreshServerProviders],
+  );
 
   const runProviderUpdate = useCallback(
     async (
@@ -981,6 +1015,8 @@ export function EnvironmentProviderSettings({
               : undefined,
           );
         }}
+        onTestConnection={() => void refreshProviderInstance(row.instanceId)}
+        isTestingConnection={refreshingProviderInstanceIds.has(row.instanceId)}
         onDelete={
           mode === "editor" && !row.isDefault
             ? () => deleteProviderInstance(row.instanceId)

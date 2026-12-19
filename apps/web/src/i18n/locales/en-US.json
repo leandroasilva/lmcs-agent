@@ -155,6 +155,7 @@
     }
   },
   "sidebar": {
+    "needsYou": "Needs you",
     "action": {
       "snooze": "Snooze thread",
       "discardDraft": "Discard draft",
@@ -1963,6 +1964,10 @@
         }
       },
       "instance": {
+        "connectionCheckTitle": "Connection",
+        "connectionCheckDescription": "Check this endpoint and refresh its available models.",
+        "testConnection": "Test connection",
+        "testingConnection": "Checking connection…",
         "email": {
           "toggleAria": "Toggle account email visibility",
           "revealTooltip": "Click to reveal email",
@@ -3017,6 +3022,33 @@
       "bindingCount_other": "{{count}} bindings"
     },
     "connections": {
+      "tailremote": {
+        "title": "Remote desktop",
+        "description": "TailRemote",
+        "checkHint": "Check whether TailRemote is already running on this computer.",
+        "checking": "Checking…",
+        "check": "Check TailRemote",
+        "starting": "Starting…",
+        "start": "Start remote access",
+        "stopping": "Stopping…",
+        "stop": "Stop remote access",
+        "startFailed": "Could not start TailRemote",
+        "startFailedDescription": "Confirm TailRemote is installed and supported on this computer, then try again.",
+        "requirements": {
+          "screen-recording": "Allow screen recording for TailRemote in macOS Privacy & Security settings.",
+          "accessibility": "Allow Accessibility access for TailRemote in macOS Privacy & Security settings.",
+          "tailscale-dns": "Enable MagicDNS and HTTPS certificates in the Tailscale admin console."
+        },
+        "stopFailed": "Could not stop TailRemote",
+        "stopFailedDescription": "TailRemote may still be running. Check its status and try again.",
+        "running": "TailRemote is running. Copy the viewer link to use it from another device on your LAN or tailnet.",
+        "notRunning": "TailRemote was not found or is not running. Install it to enable remote access.",
+        "copyLink": "Copy viewer link",
+        "openViewer": "Open viewer",
+        "copied": "TailRemote link copied",
+        "copiedDescription": "Open the link in a browser on a device that can reach this computer.",
+        "copyFailed": "Could not copy TailRemote link"
+      },
       "serverLabel": "{{label}} server",
       "serverFallback": "server",
       "thisMachine": "This machine",

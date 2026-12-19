@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/unstable/http/HttpClient";
 import * as Schema from "effect/Schema";
 
 import type { LocalLlmSettings } from "@lmcstools/core";
@@ -22,11 +23,12 @@ import { chatCompletion, type LocalLlmClientConfig } from "./httpClient.ts";
 const isTextGenerationError = Schema.is(TextGenerationError);
 
 function callApi(
+  httpClient: HttpClient.HttpClient,
   config: LocalLlmClientConfig,
   prompt: string,
   operation: string,
 ): Effect.Effect<string, TextGenerationError> {
-  return chatCompletion(config, {
+  return chatCompletion(httpClient, config, {
     messages: [{ role: "user", content: prompt }],
     temperature: 0.3,
     maxTokens: 2048,
@@ -93,6 +95,7 @@ function decodeJsonOutput<S extends Schema.Constraint>(
 
 export function makeLocalLlmTextGeneration(
   settings: LocalLlmSettings,
+  httpClient: HttpClient.HttpClient,
 ): TextGeneration.TextGeneration["Service"] {
   const config: LocalLlmClientConfig = {
     baseUrl: settings.baseUrl,
@@ -102,7 +105,7 @@ export function makeLocalLlmTextGeneration(
   };
 
   const call = (prompt: string, operation: string): Effect.Effect<string, TextGenerationError> =>
-    callApi(config, prompt, operation);
+    callApi(httpClient, config, prompt, operation);
 
   return {
     generateCommitMessage: (input) =>

@@ -155,6 +155,7 @@
     }
   },
   "sidebar": {
+    "needsYou": "Precisa de você",
     "action": {
       "snooze": "Adiar thread",
       "discardDraft": "Descartar rascunho",
@@ -1963,6 +1964,10 @@
         }
       },
       "instance": {
+        "connectionCheckTitle": "Conexão",
+        "connectionCheckDescription": "Verifique este endpoint e atualize os modelos disponíveis.",
+        "testConnection": "Testar conexão",
+        "testingConnection": "Verificando conexão…",
         "email": {
           "toggleAria": "Alternar visibilidade do e-mail da conta",
           "revealTooltip": "Clique para revelar o e-mail",
@@ -3017,6 +3022,33 @@
       "bindingCount_other": "{{count}} atalhos"
     },
     "connections": {
+      "tailremote": {
+        "title": "Desktop remoto",
+        "description": "TailRemote",
+        "checkHint": "Verifique se o TailRemote já está em execução neste computador.",
+        "checking": "Verificando…",
+        "check": "Verificar TailRemote",
+        "starting": "Iniciando…",
+        "start": "Iniciar acesso remoto",
+        "stopping": "Parando…",
+        "stop": "Parar acesso remoto",
+        "startFailed": "Não foi possível iniciar o TailRemote",
+        "startFailedDescription": "Confirme se o TailRemote está instalado e é compatível com este computador e tente novamente.",
+        "requirements": {
+          "screen-recording": "Permita a gravação de tela para o TailRemote nos ajustes de Privacidade e Segurança do macOS.",
+          "accessibility": "Permita o acesso de Acessibilidade para o TailRemote nos ajustes de Privacidade e Segurança do macOS.",
+          "tailscale-dns": "Ative MagicDNS e certificados HTTPS no console administrativo do Tailscale."
+        },
+        "stopFailed": "Não foi possível parar o TailRemote",
+        "stopFailedDescription": "O TailRemote ainda pode estar em execução. Verifique o status e tente novamente.",
+        "running": "O TailRemote está em execução. Copie o link para usá-lo em outro dispositivo na rede local ou tailnet.",
+        "notRunning": "O TailRemote não foi encontrado ou não está em execução. Instale-o para habilitar o acesso remoto.",
+        "copyLink": "Copiar link de acesso",
+        "openViewer": "Abrir visualizador",
+        "copied": "Link do TailRemote copiado",
+        "copiedDescription": "Abra o link em um navegador de um dispositivo que tenha acesso a este computador.",
+        "copyFailed": "Não foi possível copiar o link do TailRemote"
+      },
       "serverLabel": "servidor {{label}}",
       "serverFallback": "servidor",
       "thisMachine": "Esta máquina",

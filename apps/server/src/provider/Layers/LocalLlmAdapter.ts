@@ -1,479 +1,412 @@
-/**
- * LocalLlmAdapter — HTTP-based adapter for local LLM servers.
- *
- * Communicates with local LLM servers (llama.cpp, Ollama, vLLM, etc.) via
- * OpenAI Chat or Anthropic Messages API formats. Each turn sends a chat
- * completion request and streams the response as runtime events.
- *
- * @module LocalLlmAdapter
- */
+// @effect-diagnostics nodeBuiltinImport:off
+import { randomUUID } from "node:crypto";
+import { Buffer } from "node:buffer";
 import {
-  type LocalLlmSettings,
   DEFAULT_RUNTIME_MODE,
   EventId,
+  ProviderDriverKind,
+  RuntimeItemId,
+  RuntimeRequestId,
+  TurnId,
+  type LocalLlmSettings,
+  type ProviderInstanceId,
   type ProviderRuntimeEvent,
   type ProviderSession,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RuntimeItemId,
   type ThreadId,
-  TurnId,
+  type ProviderApprovalDecision,
 } from "@lmcstools/core";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Ref from "effect/Ref";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-
+import * as Scope from "effect/Scope";
+import * as FileSystem from "effect/FileSystem";
+import * as HttpClient from "effect/unstable/http/HttpClient";
 import { ProviderAdapterRequestError, ProviderAdapterSessionNotFoundError } from "../Errors.ts";
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
-  chatCompletion,
   chatCompletionStream,
-  type LocalLlmClientConfig,
+  type ContentPart,
+  type ChatMessage,
+  type ToolCall,
 } from "../Drivers/LocalLlm/httpClient.ts";
+import { agentTools, executeAgentTool } from "../Drivers/LocalLlm/tools.ts";
 import type { ProviderAdapterShape } from "../Services/ProviderAdapter.ts";
 
 const PROVIDER = ProviderDriverKind.make("localLlm");
-
-export interface LocalLlmAdapterLiveOptions {
-  readonly instanceId?: ProviderInstanceId;
-}
-
-interface LocalLlmSessionContext {
-  readonly threadId: ThreadId;
+type AdapterError = ProviderAdapterRequestError | ProviderAdapterSessionNotFoundError;
+type Adapter = ProviderAdapterShape<AdapterError>;
+interface SessionContext {
   session: ProviderSession;
-  turns: Array<{ id: TurnId; items: Array<unknown> }>;
-  currentModel: string | undefined;
-  activeTurnId: TurnId | undefined;
-  stopped: boolean;
-  turnInterrupted: boolean;
+  messages: ChatMessage[];
+  turns: Array<{ id: TurnId; items: unknown[]; messageStart: number }>;
+  active:
+    | { id: TurnId; controller: AbortController; finished: Deferred.Deferred<void> }
+    | undefined;
+  pending: Map<string, Deferred.Deferred<ProviderApprovalDecision>>;
+  model: string;
 }
-
-const nowIso = () => Effect.map(DateTime.now, DateTime.formatIso);
-
 export function makeLocalLlmAdapter(
   config: LocalLlmSettings,
-  options: LocalLlmAdapterLiveOptions = {},
-): Effect.Effect<
-  ProviderAdapterShape<ProviderAdapterRequestError | ProviderAdapterSessionNotFoundError>
-> {
-  return Effect.gen(function* () {
-    const sessions = yield* Ref.make(new Map<ThreadId, LocalLlmSessionContext>());
-    const eventQueue = yield* Queue.unbounded<ProviderRuntimeEvent>();
-
-    const emit = (event: ProviderRuntimeEvent) =>
-      Queue.offer(eventQueue, event).pipe(Effect.asVoid);
-
-    const asEventId = (suffix: string) =>
-      EventId.make(`localLlm:${options.instanceId ?? "default"}:${suffix}`);
-
-    const clientConfig: LocalLlmClientConfig = {
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.model,
-      apiFormat: config.apiFormat,
+  options: {
+    readonly instanceId?: ProviderInstanceId;
+    readonly attachments?: {
+      readonly fileSystem: FileSystem.FileSystem;
+      readonly attachmentsDir: string;
     };
-
-    // -----------------------------------------------------------------------
-    // startSession
-    // -----------------------------------------------------------------------
-    const startSession: ProviderAdapterShape<any>["startSession"] = (input) =>
+  } = {},
+) {
+  return Effect.gen(function* () {
+    const scope = yield* Scope.Scope;
+    const httpClient = yield* HttpClient.HttpClient;
+    const sessions = new Map<ThreadId, SessionContext>();
+    const events = yield* Queue.unbounded<ProviderRuntimeEvent>();
+    const emit = (event: ProviderRuntimeEvent) => Queue.offer(events, event).pipe(Effect.asVoid);
+    const stamp = Effect.fnUntraced(function* (threadId: ThreadId, turnId?: TurnId) {
+      return {
+        eventId: EventId.make(randomUUID()),
+        provider: PROVIDER,
+        threadId,
+        turnId,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      };
+    });
+    const failure = (method: string, detail: string) =>
+      new ProviderAdapterRequestError({ provider: PROVIDER, method, detail });
+    const getSession = (threadId: ThreadId) => {
+      const context = sessions.get(threadId);
+      return context
+        ? Effect.succeed(context)
+        : Effect.fail(new ProviderAdapterSessionNotFoundError({ provider: PROVIDER, threadId }));
+    };
+    const startSession: Adapter["startSession"] = (input) =>
       Effect.gen(function* () {
-        const allSessions = yield* Ref.get(sessions);
-        if (allSessions.has(input.threadId)) {
-          const existingContext = allSessions.get(input.threadId)!;
-          return existingContext.session;
-        }
-
-        const now = yield* nowIso();
-
+        const existing = sessions.get(input.threadId);
+        if (existing) return existing.session;
+        if (input.resumeCursor)
+          return yield* failure(
+            "startSession",
+            "This agent cannot resume a session after a server restart. Start a new session.",
+          );
+        const now = DateTime.formatIso(yield* DateTime.now);
         const session: ProviderSession = {
           provider: PROVIDER,
-          ...(input.providerInstanceId !== undefined
-            ? { providerInstanceId: input.providerInstanceId }
-            : {}),
-          status: "ready",
-          runtimeMode: input.runtimeMode ?? DEFAULT_RUNTIME_MODE,
+          ...(options.instanceId ? { providerInstanceId: options.instanceId } : {}),
           threadId: input.threadId,
           cwd: input.cwd ?? process.cwd(),
+          runtimeMode: input.runtimeMode ?? DEFAULT_RUNTIME_MODE,
+          status: "ready",
           createdAt: now,
           updatedAt: now,
         };
-
-        const context: LocalLlmSessionContext = {
-          threadId: input.threadId,
+        sessions.set(input.threadId, {
           session,
+          messages: [
+            {
+              role: "system",
+              content: `You are LMCS Agent, a coding agent working in ${session.cwd}. Use tools to inspect files, make requested changes and verify them. Follow project AGENTS.md instructions; read them before editing. Never claim tools ran unless their results confirm it. Tool paths are relative to the project. Ask before destructive operations.`,
+            },
+          ],
           turns: [],
-          currentModel: config.model || undefined,
-          activeTurnId: undefined,
-          stopped: false,
-          turnInterrupted: false,
-        };
-
-        yield* Ref.update(sessions, (map) => map.set(input.threadId, context));
-
-        yield* emit({
-          eventId: asEventId(`session-started-${String(input.threadId)}`),
-          provider: PROVIDER,
-          threadId: input.threadId,
-          turnId: undefined,
-          createdAt: now,
-          type: "session.started",
-          payload: {},
+          active: undefined,
+          pending: new Map(),
+          model: input.modelSelection?.model ?? config.model,
         });
-
+        yield* emit({ ...(yield* stamp(input.threadId)), type: "session.started", payload: {} });
         return session;
       });
-
-    // -----------------------------------------------------------------------
-    // sendTurn
-    // -----------------------------------------------------------------------
-    const sendTurn: ProviderAdapterShape<any>["sendTurn"] = (input) =>
+    const sendTurn: Adapter["sendTurn"] = (input) =>
       Effect.gen(function* () {
-        const allSessions = yield* Ref.get(sessions);
-        const context = allSessions.get(input.threadId);
-        if (!context || context.stopped) {
-          return yield* new ProviderAdapterSessionNotFoundError({
-            provider: PROVIDER,
-            threadId: input.threadId,
-          });
-        }
-
-        const turnId = TurnId.make(
-          `localLlm-turn-${String(input.threadId)}-${context.turns.length + 1}`,
-        );
-        context.activeTurnId = turnId;
-        context.turnInterrupted = false;
-
-        const selectedModel = input.modelSelection?.model ?? context.currentModel;
-        if (selectedModel) {
-          context.currentModel = selectedModel;
-        }
-
-        context.turns.push({ id: turnId, items: [] });
-
-        const startedAt = yield* nowIso();
-
-        yield* emit({
-          eventId: asEventId(`turn-started-${String(turnId)}`),
-          provider: PROVIDER,
-          threadId: input.threadId,
-          turnId,
-          createdAt: startedAt,
-          type: "turn.started",
-          payload: context.currentModel ? { model: context.currentModel } : {},
-        });
-
-        const prompt = input.input ?? "";
-        if (!prompt) {
-          yield* emit({
-            eventId: asEventId(`turn-error-${String(turnId)}`),
-            provider: PROVIDER,
-            threadId: input.threadId,
-            turnId,
-            createdAt: yield* nowIso(),
-            type: "turn.aborted",
-            payload: { reason: "empty_input" },
-          });
-          context.activeTurnId = undefined;
-          return { threadId: input.threadId, turnId };
-        }
-
-        // Build messages for the API request
-        const messages = [
-          {
-            role: "user" as const,
-            content: prompt,
-          },
-        ];
-
-        try {
-          // Use streaming for real-time feedback
-          const stream = chatCompletionStream(
-            { ...clientConfig, model: context.currentModel ?? clientConfig.model },
-            { messages, stream: true },
+        const context = yield* getSession(input.threadId);
+        if (context.active) return yield* failure("sendTurn", "A turn is already running");
+        if (!input.input) return yield* failure("sendTurn", "A text prompt is required");
+        context.model = input.modelSelection?.model ?? context.model;
+        if (!context.model)
+          return yield* failure(
+            "sendTurn",
+            "Select a model in provider settings or the model picker",
           );
-
-          let contentSeq = 0;
-          let fullContent = "";
-          let hasError = false;
-
-          yield* stream.pipe(
-            Stream.runForEach((delta: any) =>
-              Effect.gen(function* () {
-                if (context.turnInterrupted) {
-                  return;
-                }
-
-                if (delta.type === "text" && delta.text) {
-                  fullContent += delta.text;
-                  contentSeq += 1;
-                  yield* emit({
-                    eventId: asEventId(`content-delta-${String(turnId)}-${contentSeq}`),
-                    provider: PROVIDER,
-                    threadId: input.threadId,
-                    turnId,
-                    createdAt: yield* nowIso(),
-                    type: "content.delta",
-                    payload: {
-                      streamKind: "assistant_text",
-                      delta: delta.text,
-                      contentIndex: 0,
-                    },
-                  });
-                } else if (delta.type === "toolCallStart" && delta.toolCall) {
-                  const toolUseId = delta.toolCall.id ?? `tool-${contentSeq}`;
-                  const toolName = delta.toolCall.name ?? "tool_call";
-                  yield* emit({
-                    eventId: asEventId(`item-started-${String(turnId)}-${toolUseId}`),
-                    provider: PROVIDER,
-                    threadId: input.threadId,
-                    turnId,
-                    itemId: RuntimeItemId.make(toolUseId),
-                    createdAt: yield* nowIso(),
-                    type: "item.started",
-                    payload: {
-                      itemType: "dynamic_tool_call",
-                      status: "inProgress",
-                      title: toolName,
-                      data: { toolName, toolInput: {} },
-                    },
-                  });
-                } else if (delta.type === "toolCallDelta" && delta.toolCall) {
-                  // Accumulate tool call arguments
-                } else if (delta.type === "toolCallEnd" && delta.toolCall) {
-                  const toolUseId = delta.toolCall.id ?? `tool-${contentSeq}`;
-                  yield* emit({
-                    eventId: asEventId(`item-finished-${String(turnId)}-${toolUseId}`),
-                    provider: PROVIDER,
-                    threadId: input.threadId,
-                    turnId,
-                    itemId: RuntimeItemId.make(toolUseId),
-                    createdAt: yield* nowIso(),
-                    type: "item.updated",
-                    payload: {
-                      itemType: "dynamic_tool_call",
-                      status: "completed",
-                      title: "tool_call",
-                      data: { toolName: "tool_call", toolInput: {}, toolResult: "" },
-                    },
-                  });
-                } else if (delta.type === "done") {
-                  // Stream completed
-                }
-              }),
-            ),
-          );
-
-          if (context.turnInterrupted) {
-            yield* emit({
-              eventId: asEventId(`turn-aborted-${String(turnId)}`),
-              provider: PROVIDER,
-              threadId: input.threadId,
-              turnId,
-              createdAt: yield* nowIso(),
-              type: "turn.aborted",
-              payload: { reason: "interrupted" },
-            });
-          } else if (hasError) {
-            yield* emit({
-              eventId: asEventId(`turn-completed-error-${String(turnId)}`),
-              provider: PROVIDER,
-              threadId: input.threadId,
-              turnId,
-              createdAt: yield* nowIso(),
-              type: "turn.completed",
-              payload: {
-                state: "failed",
-                errorMessage: "Local LLM request failed",
-              },
-            });
-          } else {
-            yield* emit({
-              eventId: asEventId(`turn-completed-${String(turnId)}`),
-              provider: PROVIDER,
-              threadId: input.threadId,
-              turnId,
-              createdAt: yield* nowIso(),
-              type: "turn.completed",
-              payload: { state: "completed" },
-            });
+        let content: string | ContentPart[] = input.input;
+        for (const attachment of input.attachments ?? []) {
+          if (attachment.type !== "image") continue;
+          if (
+            !["image/jpeg", "image/png", "image/gif", "image/webp"].includes(attachment.mimeType)
+          ) {
+            return yield* failure(
+              "sendTurn",
+              `Unsupported image attachment type '${attachment.mimeType}'.`,
+            );
           }
-        } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : "Unknown error";
-          yield* emit({
-            eventId: asEventId(`turn-completed-error-${String(turnId)}`),
-            provider: PROVIDER,
-            threadId: input.threadId,
-            turnId,
-            createdAt: yield* nowIso(),
-            type: "turn.completed",
-            payload: {
-              state: "failed",
-              errorMessage,
+          const attachmentServices = options.attachments;
+          if (!attachmentServices)
+            return yield* failure("sendTurn", "Image attachments are unavailable in this runtime.");
+          const attachmentPath = resolveAttachmentPath({
+            attachmentsDir: attachmentServices.attachmentsDir,
+            attachment,
+          });
+          if (!attachmentPath)
+            return yield* failure("sendTurn", `Invalid attachment id '${attachment.id}'.`);
+          const bytes = yield* attachmentServices.fileSystem
+            .readFile(attachmentPath)
+            .pipe(Effect.mapError(() => failure("sendTurn", "Failed to read image attachment.")));
+          const contentParts: ContentPart[] =
+            typeof content === "string" ? [{ type: "text", text: content }] : content;
+          contentParts.push({
+            type: "image_url",
+            image_url: {
+              url: `data:${attachment.mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
             },
           });
+          content = contentParts;
         }
-
-        context.activeTurnId = undefined;
-        return { threadId: input.threadId, turnId };
-      }).pipe(
-        Effect.catchTag("PlatformError", (error) =>
-          Effect.fail(
-            new ProviderAdapterRequestError({
-              provider: PROVIDER,
-              method: "sendTurn",
-              detail: `Process error: ${error.message ?? String(error)}`,
+        const turnId = TurnId.make(randomUUID());
+        const controller = new AbortController();
+        const finished = yield* Deferred.make<void>();
+        context.active = { id: turnId, controller, finished };
+        const turn = { id: turnId, items: [] as unknown[], messageStart: context.messages.length };
+        context.turns.push(turn);
+        context.messages.push({ role: "user", content });
+        context.session = { ...context.session, status: "running", activeTurnId: turnId };
+        const run = Effect.gen(function* () {
+          yield* emit({
+            ...(yield* stamp(input.threadId, turnId)),
+            type: "turn.started",
+            payload: { model: context.model },
+          });
+          for (let step = 0; step < 40; step++) {
+            if (controller.signal.aborted) return;
+            const calls = new Map<number, { id: string; name: string; arguments: string }>();
+            let content = "";
+            let reasoningContent = "";
+            const tools =
+              input.interactionMode === "plan"
+                ? agentTools.filter((tool) =>
+                    ["read_file", "list_files"].includes(tool.function.name),
+                  )
+                : agentTools;
+            yield* Effect.raceFirst(
+              chatCompletionStream(
+                httpClient,
+                { ...config, model: context.model },
+                { messages: context.messages, tools, signal: controller.signal },
+              ).pipe(
+                Stream.runForEach((delta) =>
+                  Effect.gen(function* () {
+                    if (delta.type === "reasoning" && delta.text) reasoningContent += delta.text;
+                    if (delta.type === "text" && delta.text) {
+                      content += delta.text;
+                      yield* emit({
+                        ...(yield* stamp(input.threadId, turnId)),
+                        type: "content.delta",
+                        payload: {
+                          streamKind: "assistant_text",
+                          delta: delta.text,
+                          contentIndex: step,
+                        },
+                      });
+                    }
+                    if (delta.toolCall && delta.type !== "toolCallEnd") {
+                      const fragment = delta.toolCall;
+                      const call = calls.get(fragment.index) ?? { id: "", name: "", arguments: "" };
+                      if (fragment.id) call.id = fragment.id;
+                      if (fragment.name) call.name += fragment.name;
+                      if (fragment.arguments) call.arguments += fragment.arguments;
+                      calls.set(fragment.index, call);
+                    }
+                  }),
+                ),
+              ),
+              waitForAbort(controller.signal),
+            );
+            const toolCalls: ToolCall[] = [...calls.values()].map((call) => ({
+              id: call.id || randomUUID(),
+              type: "function",
+              function: { name: call.name, arguments: call.arguments || "{}" },
+            }));
+            const message: ChatMessage = {
+              role: "assistant",
+              content,
+              ...(reasoningContent ? { reasoningContent } : {}),
+              ...(toolCalls.length ? { toolCalls } : {}),
+            };
+            context.messages.push(message);
+            turn.items.push(message);
+            if (!toolCalls.length) return;
+            for (const call of toolCalls) {
+              const itemId = RuntimeItemId.make(call.id);
+              yield* emit({
+                ...(yield* stamp(input.threadId, turnId)),
+                itemId,
+                type: "item.started",
+                payload: {
+                  itemType: "dynamic_tool_call",
+                  status: "inProgress",
+                  title: call.function.name,
+                  data: { toolName: call.function.name, toolInput: call.function.arguments },
+                },
+              });
+              const result = yield* Effect.gen(function* () {
+                if (!tools.some((tool) => tool.function.name === call.function.name))
+                  return "Tool is not available in this mode";
+                const write = call.function.name === "write_file";
+                const shell = call.function.name === "shell";
+                const mode = context.session.runtimeMode;
+                if (
+                  (write || shell) &&
+                  mode !== "full-access" &&
+                  !(write && mode === "auto-accept-edits")
+                ) {
+                  const requestId = RuntimeRequestId.make(randomUUID());
+                  const answer = yield* Deferred.make<ProviderApprovalDecision>();
+                  context.pending.set(requestId, answer);
+                  const requestType = shell ? "command_execution_approval" : "file_change_approval";
+                  yield* emit({
+                    ...(yield* stamp(input.threadId, turnId)),
+                    requestId,
+                    type: "request.opened",
+                    payload: {
+                      requestType,
+                      detail: call.function.arguments,
+                      args: { toolName: call.function.name, arguments: call.function.arguments },
+                    },
+                  });
+                  const decision = yield* Deferred.await(answer);
+                  context.pending.delete(requestId);
+                  yield* emit({
+                    ...(yield* stamp(input.threadId, turnId)),
+                    requestId,
+                    type: "request.resolved",
+                    payload: { requestType, decision },
+                  });
+                  if (!["accept", "acceptForSession", "acceptAlways"].includes(decision))
+                    return "User declined this tool call";
+                }
+                return yield* Effect.tryPromise({
+                  try: () =>
+                    executeAgentTool(call, context.session.cwd ?? process.cwd(), controller.signal),
+                  catch: (cause) =>
+                    failure("tool", cause instanceof Error ? cause.message : String(cause)),
+                });
+              }).pipe(Effect.catch((error) => Effect.succeed(error.message)));
+              context.messages.push({ role: "tool", toolCallId: call.id, content: result });
+              yield* emit({
+                ...(yield* stamp(input.threadId, turnId)),
+                itemId,
+                type: "item.completed",
+                payload: {
+                  itemType: "dynamic_tool_call",
+                  status: "completed",
+                  title: call.function.name,
+                  data: { toolName: call.function.name, toolResult: result },
+                },
+              });
+            }
+          }
+          return yield* failure(
+            "sendTurn",
+            "Agent reached the limit of 40 tool rounds. Send another message to continue.",
+          );
+        }).pipe(
+          Effect.matchEffect({
+            onSuccess: () =>
+              Effect.gen(function* () {
+                yield* emit({
+                  ...(yield* stamp(input.threadId, turnId)),
+                  type: "turn.completed",
+                  payload: { state: controller.signal.aborted ? "interrupted" : "completed" },
+                });
+              }),
+            onFailure: (error) =>
+              Effect.gen(function* () {
+                yield* emit({
+                  ...(yield* stamp(input.threadId, turnId)),
+                  type: "turn.completed",
+                  payload: {
+                    state: controller.signal.aborted ? "interrupted" : "failed",
+                    errorMessage: error.message,
+                  },
+                });
+              }),
+          }),
+          Effect.ensuring(
+            Effect.gen(function* () {
+              context.active = undefined;
+              context.session = { ...context.session, status: "ready", activeTurnId: undefined };
+              yield* Deferred.succeed(finished, undefined);
             }),
           ),
-        ),
-      );
-
-    // -----------------------------------------------------------------------
-    // interruptTurn
-    // -----------------------------------------------------------------------
-    const interruptTurn: ProviderAdapterShape<any>["interruptTurn"] = (threadId, _turnId?) =>
-      Effect.gen(function* () {
-        const allSessions = yield* Ref.get(sessions);
-        const context = allSessions.get(threadId);
-        if (!context) {
-          return yield* new ProviderAdapterSessionNotFoundError({
-            provider: PROVIDER,
-            threadId,
-          });
-        }
-        context.turnInterrupted = true;
+        );
+        yield* run.pipe(Effect.forkIn(scope));
+        return { threadId: input.threadId, turnId };
       });
-
-    // -----------------------------------------------------------------------
-    // stopSession
-    // -----------------------------------------------------------------------
-    const stopSession: ProviderAdapterShape<any>["stopSession"] = (threadId) =>
+    const interruptTurn: Adapter["interruptTurn"] = (threadId, turnId) =>
       Effect.gen(function* () {
-        const allSessions = yield* Ref.get(sessions);
-        const context = allSessions.get(threadId);
-        if (!context) {
-          return yield* new ProviderAdapterSessionNotFoundError({
-            provider: PROVIDER,
-            threadId,
-          });
-        }
-
-        context.stopped = true;
-        context.turnInterrupted = true;
-
-        yield* Ref.update(sessions, (map) => {
-          const next = new Map(map);
-          next.delete(threadId);
-          return next;
-        });
-
-        yield* emit({
-          eventId: asEventId(`session-exited-${String(threadId)}`),
-          provider: PROVIDER,
-          threadId,
-          turnId: undefined,
-          createdAt: yield* nowIso(),
-          type: "session.exited",
-          payload: {},
-        });
+        const context = yield* getSession(threadId);
+        const active = context.active;
+        if (!active || (turnId && active.id !== turnId)) return;
+        active.controller.abort();
+        for (const answer of context.pending.values()) yield* Deferred.succeed(answer, "cancel");
+        yield* Deferred.await(active.finished);
       });
-
-    // -----------------------------------------------------------------------
-    // listSessions / hasSession
-    // -----------------------------------------------------------------------
-    const listSessions: ProviderAdapterShape<any>["listSessions"] = () =>
-      Effect.map(Ref.get(sessions), (map) => Array.from(map.values()).map((ctx) => ctx.session));
-
-    const hasSession: ProviderAdapterShape<any>["hasSession"] = (threadId) =>
-      Effect.map(Ref.get(sessions), (map) => map.has(threadId));
-
-    // -----------------------------------------------------------------------
-    // readThread / rollbackThread
-    // -----------------------------------------------------------------------
-    const readThread: ProviderAdapterShape<any>["readThread"] = (threadId) =>
+    const stopSession: Adapter["stopSession"] = (threadId) =>
       Effect.gen(function* () {
-        const allSessions = yield* Ref.get(sessions);
-        const context = allSessions.get(threadId);
-        if (!context) {
-          return yield* new ProviderAdapterSessionNotFoundError({
-            provider: PROVIDER,
-            threadId,
-          });
-        }
-        return {
-          threadId: context.threadId,
-          turns: context.turns.map((t) => ({ id: t.id, items: t.items })),
-        };
+        yield* interruptTurn(threadId);
+        sessions.delete(threadId);
+        yield* emit({ ...(yield* stamp(threadId)), type: "session.exited", payload: {} });
       });
-
-    const rollbackThread: ProviderAdapterShape<any>["rollbackThread"] = (threadId, numTurns) =>
-      Effect.gen(function* () {
-        const allSessions = yield* Ref.get(sessions);
-        const context = allSessions.get(threadId);
-        if (!context) {
-          return yield* new ProviderAdapterSessionNotFoundError({
-            provider: PROVIDER,
-            threadId,
-          });
-        }
-        const newTurns = context.turns.slice(0, Math.max(0, context.turns.length - numTurns));
-        context.turns = newTurns;
-        return {
-          threadId: context.threadId,
-          turns: newTurns.map((t) => ({ id: t.id, items: t.items })),
-        };
-      });
-
-    // -----------------------------------------------------------------------
-    // respondToRequest / respondToUserInput (no-op for local LLM)
-    // -----------------------------------------------------------------------
-    const respondToRequest: ProviderAdapterShape<any>["respondToRequest"] = (
-      _threadId,
-      _requestId,
-      _decision,
-    ) => Effect.void;
-
-    const respondToUserInput: ProviderAdapterShape<any>["respondToUserInput"] = (
-      _threadId,
-      _requestId,
-      _answers,
-    ) => Effect.void;
-
-    // -----------------------------------------------------------------------
-    // stopAll
-    // -----------------------------------------------------------------------
-    const stopAll: ProviderAdapterShape<any>["stopAll"] = () =>
-      Effect.gen(function* () {
-        const allSessions = yield* Ref.get(sessions);
-        for (const threadId of allSessions.keys()) {
-          yield* stopSession(threadId).pipe(Effect.ignore);
-        }
-      });
-
-    // -----------------------------------------------------------------------
-    // streamEvents
-    // -----------------------------------------------------------------------
-    const streamEvents = Stream.fromQueue(eventQueue);
-
+    const stopAll = () =>
+      Effect.forEach([...sessions.keys()], stopSession, { discard: true }).pipe(Effect.ignore);
+    yield* Effect.addFinalizer(stopAll);
     return {
       provider: PROVIDER,
-      capabilities: {
-        sessionModelSwitch: "unsupported",
-        supportsConversationRollback: false,
-      },
+      capabilities: { sessionModelSwitch: "in-session", supportsConversationRollback: true },
       startSession,
       sendTurn,
       interruptTurn,
-      respondToRequest,
-      respondToUserInput,
       stopSession,
-      listSessions,
-      hasSession,
-      readThread,
-      rollbackThread,
       stopAll,
-      streamEvents,
-    } satisfies ProviderAdapterShape<any>;
+      respondToRequest: (threadId, requestId, decision) =>
+        Effect.gen(function* () {
+          const context = yield* getSession(threadId);
+          const answer = context.pending.get(requestId);
+          if (!answer)
+            return yield* failure("respondToRequest", "Approval request is no longer pending");
+          yield* Deferred.succeed(answer, decision);
+        }),
+      respondToUserInput: () =>
+        Effect.fail(failure("respondToUserInput", "No user input request is pending")),
+      listSessions: () =>
+        Effect.sync(() => [...sessions.values()].map((context) => context.session)),
+      hasSession: (threadId) => Effect.sync(() => sessions.has(threadId)),
+      readThread: (threadId) =>
+        Effect.map(getSession(threadId), (context) => ({ threadId, turns: context.turns })),
+      rollbackThread: (threadId, numTurns) =>
+        Effect.gen(function* () {
+          const context = yield* getSession(threadId);
+          if (context.active)
+            return yield* failure(
+              "rollbackThread",
+              "Interrupt the active turn before rolling back",
+            );
+          if (!Number.isInteger(numTurns) || numTurns < 0)
+            return yield* failure("rollbackThread", "Invalid turn count");
+          if (numTurns > 0) {
+            const removed = context.turns.splice(Math.max(0, context.turns.length - numTurns));
+            if (removed[0]) context.messages.splice(removed[0].messageStart);
+          }
+          return { threadId, turns: context.turns };
+        }),
+      streamEvents: Stream.fromQueue(events),
+    } satisfies Adapter;
+  });
+}
+
+function waitForAbort(signal: AbortSignal): Effect.Effect<void> {
+  return Effect.callback<void>((resume) => {
+    const onAbort = () => resume(Effect.void);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    return Effect.sync(() => signal.removeEventListener("abort", onAbort));
   });
 }

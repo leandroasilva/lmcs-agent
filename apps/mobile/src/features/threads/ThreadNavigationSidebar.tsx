@@ -1,5 +1,6 @@
 import { useAndroidControlSizing } from "../../components/useAndroidControlSizing";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { threadNeedsAttention } from "@lmcstools/client/state/thread-settled";
 import { computeThreadMoveAvailability } from "./threadOrder";
 import type { EnvironmentProject, EnvironmentThreadShell } from "@lmcstools/client/state/shell";
 import {
@@ -11,6 +12,7 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@lmcstools/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { LayoutChangeEvent } from "react-native";
 import { Platform, StyleSheet, TextInput, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -127,6 +129,7 @@ function NativeSidebarContainer(props: ThreadNavigationSidebarProps) {
 function ThreadNavigationSidebarPane(
   props: ThreadNavigationSidebarProps & { readonly nativeChrome: boolean },
 ) {
+  const { t } = useTranslation();
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const drawerColor = materialTheme["--color-drawer"];
 
@@ -202,6 +205,8 @@ function ThreadNavigationSidebarPane(
     [threadSearch.matches],
   );
   const [selectedProjectKey, setSelectedProjectKey] = useState<string | null>(null);
+  const [attentionOnly, setAttentionOnly] = useState(false);
+
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes({
@@ -260,6 +265,20 @@ function ThreadNavigationSidebarPane(
           ),
     [selectedProjectScope],
   );
+  const attentionCount = useMemo(
+    () =>
+      threads.filter(
+        (thread) =>
+          thread.archivedAt === null &&
+          (options.selectedEnvironmentId === null ||
+            thread.environmentId === options.selectedEnvironmentId) &&
+          (selectedProjectRefs === null ||
+            selectedProjectRefs.has(scopedProjectKey(thread.environmentId, thread.projectId))) &&
+          threadNeedsAttention(thread),
+      ).length,
+    [options.selectedEnvironmentId, selectedProjectRefs, threads],
+  );
+
   const projectByKey = useMemo(() => {
     const map = new Map<string, EnvironmentProject>();
     for (const project of projects) {
@@ -425,8 +444,11 @@ function ThreadNavigationSidebarPane(
   ]);
   const threadListV2Layout = useMemo(() => {
     return buildThreadListV2Items({
+      attentionOnly,
       pendingOrder,
-      threads: threads.filter((thread) => thread.archivedAt === null),
+      threads: attentionOnly
+        ? threads.filter((thread) => thread.archivedAt === null && threadNeedsAttention(thread))
+        : threads.filter((thread) => thread.archivedAt === null),
       environmentId: options.selectedEnvironmentId,
       projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
       searchQuery: props.searchQuery,
@@ -450,6 +472,7 @@ function ThreadNavigationSidebarPane(
     props.selectedThreadKey,
     options.selectedEnvironmentId,
     props.searchQuery,
+    attentionOnly,
     matchedThreadKeys,
     settledVisibleCount,
     settlementEnvironmentIds,
@@ -529,6 +552,11 @@ function ThreadNavigationSidebarPane(
   const listMenuActions = useMemo<MenuAction[]>(
     () => [
       {
+        id: "attention",
+        title: `${t("threads.needsYou")} (${attentionCount})`,
+        state: attentionOnly ? "on" : "off",
+      },
+      {
         id: "environment",
         title: "Environment",
         subactions: [
@@ -570,11 +598,23 @@ function ThreadNavigationSidebarPane(
             },
           ] satisfies MenuAction[])),
     ],
-    [environments, options, projectFilterOptions, selectedProjectKey],
+    [
+      attentionCount,
+      attentionOnly,
+      t,
+      environments,
+      options,
+      projectFilterOptions,
+      selectedProjectKey,
+    ],
   );
   const handleListMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
       const event = nativeEvent.event;
+      if (event === "attention") {
+        setAttentionOnly((value) => !value);
+        return;
+      }
       if (event === "environment:all") {
         setSelectedEnvironmentId(null);
         return;

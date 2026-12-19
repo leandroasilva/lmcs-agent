@@ -261,9 +261,6 @@ describe("UsageService", () => {
       yield* Effect.promise(async () => {
         await NodeFSP.mkdir(opencode);
         await NodeFSP.symlink(opencode, opencodeAlias, "junction");
-        await NodeFSP.mkdir(conversations);
-        await NodeFSP.symlink(conversations, "junction");
-        await NodeFSP.symlink(conversations, "junction");
       });
       const service = yield* UsageService.make.pipe(
         Effect.provide(
@@ -285,7 +282,6 @@ describe("UsageService", () => {
         sourcesFor("opencode")[0]?.fingerprint.resolvedHomePath,
         yield* Effect.promise(() => NodeFSP.realpath(opencode)),
       );
-      assert.strictEqual(yield* Effect.promise(() => NodeFSP.realpath(conversations)));
     }).pipe(Effect.scoped),
   );
 

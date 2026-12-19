@@ -10,7 +10,7 @@
  * of the sidebar's scope logic. `searchFieldRef` lands on the search field so
  * the picker's popup can anchor to that width rather than to its 28px trigger.
  */
-import { FolderPlusIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { BellDotIcon, FolderPlusIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -47,6 +47,10 @@ export interface SidebarThreadHeaderProps {
   searchResultCount: number;
   activeSearchResultIndex: number;
   onClearSearch: () => void;
+  attentionLabel: string;
+  attentionCount: number;
+  attentionActive: boolean;
+  onToggleAttention: () => void;
 }
 
 export function SidebarThreadHeader({
@@ -67,6 +71,10 @@ export function SidebarThreadHeader({
   searchResultCount,
   activeSearchResultIndex,
   onClearSearch,
+  attentionLabel,
+  attentionCount,
+  attentionActive,
+  onToggleAttention,
 }: SidebarThreadHeaderProps) {
   const resultsVisible = isSearching && searchResultCount > 0;
   // Results shrink as the query narrows, so the active index can outrun the
@@ -120,6 +128,23 @@ export function SidebarThreadHeader({
           </Button>
         ) : null}
       </div>
+      <Button
+        type="button"
+        size="icon-micro"
+        variant={attentionActive ? "secondary" : "ghost-muted"}
+        className="relative shrink-0"
+        aria-label={`${attentionLabel} (${attentionCount})`}
+        aria-pressed={attentionActive}
+        onClick={onToggleAttention}
+        title={`${attentionLabel} (${attentionCount})`}
+      >
+        <BellDotIcon className="size-3.5" />
+        {attentionCount > 0 && (
+          <span className="absolute -right-1 -top-1 min-w-3 rounded-full bg-primary px-0.5 text-[9px] leading-3 text-primary-foreground">
+            {attentionCount > 99 ? "99+" : attentionCount}
+          </span>
+        )}
+      </Button>
       {/* Unfilled like the search field beside it: the buttons carry their own
           hover states, and a background well reads far louder on themed
           palettes than on the base light and dark ones. */}

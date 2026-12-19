@@ -16,7 +16,13 @@ import {
 import { SortableContext, useSortable } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
-import { canSnooze, effectiveSnoozed, threadWokeAt } from "@lmcstools/client/state/thread-settled";
+import {
+  canSnooze,
+  compareThreadAttention,
+  effectiveSnoozed,
+  threadNeedsAttention,
+  threadWokeAt,
+} from "@lmcstools/client/state/thread-settled";
 import { resolveSettledThreadTimestamp } from "@lmcstools/client/state/thread-sort";
 import {
   threadSearchMatchKey,
@@ -2654,8 +2660,9 @@ export default function Sidebar() {
 
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
+  const [attentionFilterActive, setAttentionFilterActive] = useState(false);
   const [activeSearchResultIndex, setActiveSearchResultIndex] = useState(0);
-  const isSearchingThreads = threadSearchQuery.trim().length > 0;
+  const isSearchingThreads = threadSearchQuery.trim().length > 0 || attentionFilterActive;
   const searchableThreads = useMemo(
     () => [...pinnedThreads, ...activeThreads, ...snoozedThreads, ...settledThreads],
     [activeThreads, pinnedThreads, settledThreads, snoozedThreads],
@@ -2674,14 +2681,26 @@ export default function Sidebar() {
       new Map(threadSearch.matches.map((match) => [threadSearchMatchKey(match), match] as const)),
     [threadSearch.matches],
   );
+  const attentionThreads = useMemo(
+    () => searchableThreads.filter(threadNeedsAttention).toSorted(compareThreadAttention),
+    [searchableThreads],
+  );
   const threadSearchResults = useMemo(
     () =>
-      searchSidebarThreads(
-        searchableThreads,
-        threadSearchQuery,
-        new Set(threadSearchMatchByKey.keys()),
-      ),
-    [searchableThreads, threadSearchQuery, threadSearchMatchByKey],
+      attentionFilterActive && threadSearchQuery.trim().length === 0
+        ? attentionThreads
+        : searchSidebarThreads(
+            searchableThreads,
+            threadSearchQuery,
+            new Set(threadSearchMatchByKey.keys()),
+          ),
+    [
+      attentionFilterActive,
+      attentionThreads,
+      searchableThreads,
+      threadSearchQuery,
+      threadSearchMatchByKey,
+    ],
   );
   const threadSearchResultOrderKey = threadSearchResults
     .map((thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)))
@@ -2944,6 +2963,7 @@ export default function Sidebar() {
 
   const clearThreadSearch = useCallback(() => {
     setThreadSearchQuery("");
+    setAttentionFilterActive(false);
     setActiveSearchResultIndex(0);
   }, []);
   const selectThreadSearchResult = useCallback(
@@ -4636,6 +4656,13 @@ export default function Sidebar() {
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+              attentionLabel={t("sidebar.needsYou")}
+              attentionCount={attentionThreads.length}
+              attentionActive={attentionFilterActive}
+              onToggleAttention={() => {
+                setAttentionFilterActive((active) => !active);
+                setActiveSearchResultIndex(0);
+              }}
             />
           </SidebarGroup>
         }
@@ -4652,7 +4679,11 @@ export default function Sidebar() {
                 <ul
                   id="sidebar-thread-search-results"
                   role="listbox"
-                  aria-label={t("sidebar.searchResults")}
+                  aria-label={
+                    attentionFilterActive && threadSearchQuery.trim().length === 0
+                      ? "Threads needing your attention"
+                      : t("sidebar.searchResults")
+                  }
                   className="flex flex-col gap-px"
                 >
                   {threadSearchResults.map((thread, index) => {

@@ -11,6 +11,7 @@ import {
   LockOpenIcon,
   PlusIcon,
   Trash2Icon,
+  WifiIcon,
   XIcon,
 } from "lucide-react";
 import * as Arr from "effect/Array";
@@ -19,11 +20,11 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "
 import { Trans, useTranslation } from "react-i18next";
 import {
   isProviderDriverKind,
+  ProviderDriverKind,
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
-  type ProviderDriverKind,
   type ServerProvider,
   type ServerProviderModel,
 } from "@lmcstools/core";
@@ -410,6 +411,8 @@ interface ProviderInstanceCardProps {
   readonly onHiddenModelsChange: (next: ReadonlyArray<string>) => void;
   readonly onFavoriteModelsChange: (next: ReadonlyArray<string>) => void;
   readonly onModelOrderChange: (next: ReadonlyArray<string>) => void;
+  readonly onTestConnection?: (() => void) | undefined;
+  readonly isTestingConnection?: boolean | undefined;
   readonly onRunUpdate?: (() => void) | undefined;
   readonly onInstallRecommended?: (() => void) | undefined;
   readonly isUpdating?: boolean | undefined;
@@ -453,6 +456,8 @@ export function ProviderInstanceCard({
   onHiddenModelsChange,
   onFavoriteModelsChange,
   onModelOrderChange,
+  onTestConnection,
+  isTestingConnection = false,
   onRunUpdate,
   onInstallRecommended,
   isUpdating = false,
@@ -984,6 +989,26 @@ export function ProviderInstanceCard({
             }
           />
         )}
+        {driverKind === ProviderDriverKind.make("localLlm") && onTestConnection ? (
+          <SettingsRow
+            title={t("settings.providers.instance.connectionCheckTitle")}
+            description={t("settings.providers.instance.connectionCheckDescription")}
+            control={
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={readOnly || !enabled || isTestingConnection}
+                onClick={onTestConnection}
+              >
+                {isTestingConnection ? <Spinner /> : <WifiIcon />}
+                {isTestingConnection
+                  ? t("settings.providers.instance.testingConnection")
+                  : t("settings.providers.instance.testConnection")}
+              </Button>
+            }
+          />
+        ) : null}
       </SettingsSection>
 
       <SettingsSection

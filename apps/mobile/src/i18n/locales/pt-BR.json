@@ -127,6 +127,7 @@
       "openProjectHint": "Abre o site do projeto"
     },
     "threads": {
+      "needsYou": "Precisa de você",
       "autoSettle": "Resolução automática",
       "autoSettleOnMerge": "Resolver automaticamente threads mescladas",
       "autoSettleInactive": "Resolver automaticamente threads inativas",

@@ -1,5 +1,6 @@
 import type { MenuAction } from "@react-native-menu/menu";
 import { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { MaterialThreadListToolbar } from "./MaterialThreadListToolbar";
 import type { HomeHeaderProps } from "./HomeHeader.types";
@@ -11,6 +12,7 @@ function checkedMenuState(checked: boolean) {
 }
 
 export function HomeHeader(props: HomeHeaderProps) {
+  const { t } = useTranslation();
   // The list uses a fixed creation order and ignores sort/group options, so
   // the filter menu only carries the filters and the "customized" icon state
   // keys off those alone.
@@ -18,6 +20,11 @@ export function HomeHeader(props: HomeHeaderProps) {
     props.selectedEnvironmentId !== null || props.selectedProjectKey !== null;
   const menuActions = useMemo<MenuAction[]>(
     () => [
+      {
+        id: "attention",
+        title: `${t("threads.needsYou")} (${props.attentionCount})`,
+        state: checkedMenuState(props.attentionOnly),
+      },
       {
         id: "environment",
         title: "Environment",
@@ -55,11 +62,23 @@ export function HomeHeader(props: HomeHeaderProps) {
             },
           ] satisfies MenuAction[])),
     ],
-    [props.environments, props.projects, props.selectedEnvironmentId, props.selectedProjectKey],
+    [
+      props.attentionCount,
+      props.attentionOnly,
+      props.environments,
+      props.projects,
+      props.selectedEnvironmentId,
+      props.selectedProjectKey,
+      t,
+    ],
   );
   const handleMenuAction = useCallback(
     (event: { nativeEvent: { event: string } }) => {
       const id = event.nativeEvent.event;
+      if (id === "attention") {
+        props.onToggleAttention();
+        return;
+      }
       if (id === "environment:all") {
         props.onEnvironmentChange(null);
         return;

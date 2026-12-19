@@ -1,8 +1,13 @@
 import {
   ChevronsLeftRightEllipsisIcon,
+  CopyIcon,
   EllipsisIcon,
+  ExternalLinkIcon,
+  PlayIcon,
   PlusIcon,
   QrCodeIcon,
+  RefreshCwIcon,
+  SquareIcon,
   TerminalIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -39,6 +44,7 @@ import {
   type DesktopSshEnvironmentTarget,
   type DesktopServerExposureState,
   type DesktopWslState,
+  type TailremoteRequirement,
   type EnvironmentId,
   resolveEnvironmentMachineKind,
 } from "@lmcstools/core";
@@ -189,6 +195,199 @@ import {
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 const EMPTY_ADVERTISED_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
 const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
+
+function TailremoteIntegrationSettings({
+  bridge,
+}: {
+  readonly bridge: NonNullable<Window["desktopBridge"]>;
+}) {
+  const { t } = useTranslation();
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
+  const [requirements, setRequirements] = useState<ReadonlyArray<TailremoteRequirement>>([]);
+  const [checked, setChecked] = useState(false);
+  const [action, setAction] = useState<"check" | "start" | "stop" | null>(null);
+  const { copyToClipboard } = useCopyToClipboard<{ readonly url: string }>({
+    onCopy: () => {
+      toastManager.add({
+        type: "success",
+        title: t("settings.connections.tailremote.copied"),
+        description: t("settings.connections.tailremote.copiedDescription"),
+      });
+    },
+    onError: (error) => {
+      toastManager.add({
+        type: "error",
+        title: t("settings.connections.tailremote.copyFailed"),
+        description: error.message,
+      });
+    },
+  });
+
+  const checkTailremote = async () => {
+    if (!bridge.getTailremoteViewerUrl || action) return;
+    setAction("check");
+    setChecked(false);
+    try {
+      setViewerUrl(await bridge.getTailremoteViewerUrl());
+      setRequirements([]);
+    } catch {
+      setViewerUrl(null);
+    } finally {
+      setChecked(true);
+      setAction(null);
+    }
+  };
+
+  const startTailremote = async () => {
+    if (!bridge.startTailremote || action) return;
+    setAction("start");
+    setChecked(false);
+    try {
+      const result = await bridge.startTailremote();
+      const url = result.viewerUrl;
+      setViewerUrl(url);
+      setRequirements(result.requirements);
+      if (!url) {
+        toastManager.add({
+          type: "error",
+          title: t("settings.connections.tailremote.startFailed"),
+          description:
+            result.requirements.length > 0
+              ? result.requirements
+                  .map((requirement) =>
+                    t(`settings.connections.tailremote.requirements.${requirement}`),
+                  )
+                  .join(" ")
+              : t("settings.connections.tailremote.startFailedDescription"),
+        });
+      }
+    } catch {
+      setViewerUrl(null);
+      setRequirements([]);
+      toastManager.add({
+        type: "error",
+        title: t("settings.connections.tailremote.startFailed"),
+        description: t("settings.connections.tailremote.startFailedDescription"),
+      });
+    } finally {
+      setChecked(true);
+      setAction(null);
+    }
+  };
+
+  const stopTailremote = async () => {
+    if (!bridge.stopTailremote || action) return;
+    setAction("stop");
+    try {
+      const stopped = await bridge.stopTailremote();
+      if (stopped) {
+        setViewerUrl(null);
+        setRequirements([]);
+      } else if (bridge.getTailremoteViewerUrl) setViewerUrl(await bridge.getTailremoteViewerUrl());
+      if (!stopped) {
+        toastManager.add({
+          type: "error",
+          title: t("settings.connections.tailremote.stopFailed"),
+          description: t("settings.connections.tailremote.stopFailedDescription"),
+        });
+      }
+    } catch {
+      if (bridge.getTailremoteViewerUrl) {
+        setViewerUrl(await bridge.getTailremoteViewerUrl().catch(() => null));
+      }
+      toastManager.add({
+        type: "error",
+        title: t("settings.connections.tailremote.stopFailed"),
+        description: t("settings.connections.tailremote.stopFailedDescription"),
+      });
+    } finally {
+      setChecked(true);
+      setAction(null);
+    }
+  };
+
+  return (
+    <SettingsSection id="tailremote" title={t("settings.connections.tailremote.title")}>
+      <SettingsRow
+        title={t("settings.connections.tailremote.description")}
+        description={
+          checked
+            ? viewerUrl
+              ? t("settings.connections.tailremote.running")
+              : requirements.length > 0
+                ? requirements
+                    .map((requirement) =>
+                      t(`settings.connections.tailremote.requirements.${requirement}`),
+                    )
+                    .join(" ")
+                : t("settings.connections.tailremote.notRunning")
+            : t("settings.connections.tailremote.checkHint")
+        }
+        control={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {!viewerUrl && checked && bridge.startTailremote ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={action !== null}
+                onClick={startTailremote}
+              >
+                {action === "start" ? <Spinner size="sm" /> : <PlayIcon />}
+                {action === "start"
+                  ? t("settings.connections.tailremote.starting")
+                  : t("settings.connections.tailremote.start")}
+              </Button>
+            ) : null}
+            {viewerUrl ? (
+              <>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => copyToClipboard(viewerUrl, { url: viewerUrl })}
+                >
+                  <CopyIcon />
+                  {t("settings.connections.tailremote.copyLink")}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void bridge.openExternal(viewerUrl)}
+                >
+                  <ExternalLinkIcon />
+                  {t("settings.connections.tailremote.openViewer")}
+                </Button>
+                {bridge.stopTailremote ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={action !== null}
+                    onClick={stopTailremote}
+                  >
+                    {action === "stop" ? <Spinner size="sm" /> : <SquareIcon />}
+                    {action === "stop"
+                      ? t("settings.connections.tailremote.stopping")
+                      : t("settings.connections.tailremote.stop")}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={action !== null}
+              onClick={checkTailremote}
+            >
+              {action === "check" ? <Spinner size="sm" /> : <RefreshCwIcon />}
+              {action === "check"
+                ? t("settings.connections.tailremote.checking")
+                : t("settings.connections.tailremote.check")}
+            </Button>
+          </div>
+        }
+      />
+    </SettingsSection>
+  );
+}
 
 // Sentinels for the consolidated WSL backend picker. The colon is
 // rejected by DISTRO_NAME_PATTERN (validated on the desktop side) so
@@ -3938,6 +4137,9 @@ export function ConnectionsSettings() {
       </SettingsSection>
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <GitHubRoutingSettings environments={loadBalancingEnvironments} />
+      {desktopBridge?.getTailremoteViewerUrl ? (
+        <TailremoteIntegrationSettings bridge={desktopBridge} />
+      ) : null}
 
       <SettingsSection id="device-token" title="Device Token">
         <DeviceTokenSettings />

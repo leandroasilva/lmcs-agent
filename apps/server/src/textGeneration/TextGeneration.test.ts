@@ -12,6 +12,7 @@ import type { ProviderInstance } from "../provider/ProviderDriver.ts";
 import * as ProviderInstanceRegistry from "../provider/Services/ProviderInstanceRegistry.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Layer from "effect/Layer";
 import { buildThreadTitlePrompt } from "./TextGenerationPrompts.ts";
 
@@ -86,6 +87,7 @@ describe("TextGeneration.make", () => {
             resolveLink: () => Effect.die("Supplied context must not be fetched again"),
           }),
         ),
+        Effect.provide(ServerSettings.layerTest()),
       );
       yield* generation.generateThreadTitle({
         cwd: process.cwd(),
@@ -130,6 +132,7 @@ describe("TextGeneration.make", () => {
             resolveLink: () => Effect.die("No link lookup expected"),
           }),
         ),
+        Effect.provide(ServerSettings.layerTest()),
       );
 
       const result = yield* tg.generateBranchName({
@@ -155,6 +158,7 @@ describe("TextGeneration.make", () => {
             resolveLink: () => Effect.die("No link lookup expected"),
           }),
         ),
+        Effect.provide(ServerSettings.layerTest()),
       );
 
       const result = yield* tg
