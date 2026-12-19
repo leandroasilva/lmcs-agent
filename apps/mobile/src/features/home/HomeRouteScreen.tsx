@@ -226,7 +226,7 @@ export function HomeRouteScreen() {
           searchQuery={searchQuery}
           attentionOnly={attentionOnly}
           attentionCount={attentionCount}
-          attentionLabel={t("threads.needsYou")}
+          attentionLabel={t("settings.threads.needsYou")}
           onToggleAttention={() => setAttentionOnly((value) => !value)}
           selectedEnvironmentId={selectedEnvironmentId}
           selectedProjectKey={selectedProjectKey}

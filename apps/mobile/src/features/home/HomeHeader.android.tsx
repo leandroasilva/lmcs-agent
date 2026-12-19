@@ -22,7 +22,7 @@ export function HomeHeader(props: HomeHeaderProps) {
     () => [
       {
         id: "attention",
-        title: `${t("threads.needsYou")} (${props.attentionCount})`,
+        title: `${t("settings.threads.needsYou")} (${props.attentionCount})`,
         state: checkedMenuState(props.attentionOnly),
       },
       {

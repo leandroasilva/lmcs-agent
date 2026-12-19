@@ -93,6 +93,15 @@
     "splitEmpty": {
       "selectThread": "Selecione uma thread",
       "selectThreadDetail": "Escolha uma thread na barra lateral ou inicie uma nova tarefa."
+    },
+    "pendingTasks": {
+      "unsentSection": "Não enviados",
+      "draftStatus": "Rascunho",
+      "queuedStatus": "Envia ao reconectar",
+      "discardDraft": "Descartar",
+      "deleteQueued": "Excluir",
+      "draftAccessibilityHint": "Abre o rascunho no compositor de nova tarefa",
+      "queuedAccessibilityHint": "Envia quando o ambiente reconectar. Abre a tarefa para edição"
     }
   },
   "settings": {
@@ -180,6 +189,9 @@
     },
     "threads": {
       "needsYou": "Precisa de você",
+      "modelUnavailable": "O modelo selecionado está indisponível. Escolha outro ou configure o provedor na versão web ou desktop.",
+      "unavailableModelTitle": "Modelo indisponível",
+      "unavailableModelSetupDetail": "Configure este provedor nas configurações da versão web ou desktop, ou selecione outro modelo.",
       "autoSettle": "Resolução automática",
       "autoSettleOnMerge": "Resolver automaticamente threads mescladas",
       "autoSettleInactive": "Resolver automaticamente threads inativas",

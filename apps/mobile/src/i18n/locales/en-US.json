@@ -93,6 +93,15 @@
     "splitEmpty": {
       "selectThread": "Select a thread",
       "selectThreadDetail": "Choose a thread from the sidebar or start a new task."
+    },
+    "pendingTasks": {
+      "unsentSection": "Unsent",
+      "draftStatus": "Draft",
+      "queuedStatus": "Sends on reconnect",
+      "discardDraft": "Discard",
+      "deleteQueued": "Delete",
+      "draftAccessibilityHint": "Opens the draft in the new task composer",
+      "queuedAccessibilityHint": "Sends when the environment reconnects. Opens the task for editing"
     }
   },
   "settings": {
@@ -180,6 +189,9 @@
     },
     "threads": {
       "needsYou": "Needs you",
+      "modelUnavailable": "Selected model is unavailable. Choose another model or set up its provider on web or desktop.",
+      "unavailableModelTitle": "Model unavailable",
+      "unavailableModelSetupDetail": "Set up this provider in web or desktop settings, or select another model.",
       "autoSettle": "Auto-settle",
       "autoSettleOnMerge": "Auto-settle merged threads",
       "autoSettleInactive": "Auto-settle inactive threads",

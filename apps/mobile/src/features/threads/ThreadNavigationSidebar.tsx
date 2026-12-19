@@ -553,7 +553,7 @@ function ThreadNavigationSidebarPane(
     () => [
       {
         id: "attention",
-        title: `${t("threads.needsYou")} (${attentionCount})`,
+        title: `${t("settings.threads.needsYou")} (${attentionCount})`,
         state: attentionOnly ? "on" : "off",
       },
       {

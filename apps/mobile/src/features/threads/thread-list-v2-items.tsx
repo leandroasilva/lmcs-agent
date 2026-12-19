@@ -17,6 +17,7 @@ import type { EnvironmentMachineKind } from "@lmcstools/core";
 import { canSnooze, resolveSnoozePresets } from "@lmcstools/client/state/thread-settled";
 import type { MenuAction } from "@react-native-menu/menu";
 import { memo, useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Pressable, useWindowDimensions, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
@@ -241,14 +242,6 @@ export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(pro
   );
 });
 
-const PENDING_TASK_MENU_ACTIONS: MenuAction[] = [
-  { id: "delete", title: "Delete", image: "trash", attributes: { destructive: true } },
-];
-
-const DRAFT_TASK_MENU_ACTIONS: MenuAction[] = [
-  { id: "delete", title: "Discard", image: "trash", attributes: { destructive: true } },
-];
-
 /**
  * Unsent work, in the same idiom as an active v2 row: it is work the user
  * wrote, so it reads like the thread it will become. The status slot says
@@ -271,11 +264,23 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
   readonly onSelectPendingTask: (pendingTask: PendingNewTask) => void;
   readonly onDeletePendingTask: (pendingTask: PendingNewTask) => void;
 }) {
+  const { t } = useTranslation();
   const { pendingTask, onSelectPendingTask, onDeletePendingTask } = props;
   const sidebarPane = props.pane === "sidebar";
   const isDraft = pendingTask.kind === "draft";
   const projectTitle = props.projectTitle ?? props.project?.title ?? pendingTask.projectTitle ?? "";
   const branch = pendingTask.branch;
+  const menuActions = useMemo<MenuAction[]>(
+    () => [
+      {
+        id: "delete",
+        title: isDraft ? t("home.pendingTasks.discardDraft") : t("home.pendingTasks.deleteQueued"),
+        image: "trash",
+        attributes: { destructive: true },
+      },
+    ],
+    [isDraft, t],
+  );
 
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
@@ -314,7 +319,9 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               tintColorClassName="accent-adaptive-amber-700-300"
               type="monochrome"
             />
-            <Text className="text-xs text-adaptive-amber-700-300">Draft</Text>
+            <Text className="text-xs text-adaptive-amber-700-300">
+              {t("home.pendingTasks.draftStatus")}
+            </Text>
           </View>
         ) : (
           <Text
@@ -323,7 +330,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               sidebarPane && "text-drawer-foreground-muted",
             )}
           >
-            Sends on reconnect
+            {t("home.pendingTasks.queuedStatus")}
           </Text>
         )}
       </View>
@@ -388,18 +395,17 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
   return (
     <>
       {props.showPendingDivider ? (
-        <ThreadListV2SectionDivider label="Unsent" pane={props.pane} />
+        <ThreadListV2SectionDivider
+          label={t("home.pendingTasks.unsentSection")}
+          pane={props.pane}
+        />
       ) : null}
-      <ControlPillMenu
-        actions={isDraft ? DRAFT_TASK_MENU_ACTIONS : PENDING_TASK_MENU_ACTIONS}
-        onPressAction={handleMenuAction}
-        shouldOpenOnLongPress
-      >
+      <ControlPillMenu actions={menuActions} onPressAction={handleMenuAction} shouldOpenOnLongPress>
         <RowPressable
           accessibilityHint={
             isDraft
-              ? "Opens the draft in the new task composer"
-              : "Sends when the environment reconnects. Opens the task for editing"
+              ? t("home.pendingTasks.draftAccessibilityHint")
+              : t("home.pendingTasks.queuedAccessibilityHint")
           }
           accessibilityLabel={pendingTask.title}
           accessibilityRole="button"

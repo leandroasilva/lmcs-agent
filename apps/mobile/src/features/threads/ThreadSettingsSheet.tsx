@@ -15,6 +15,7 @@ import {
   getProviderOptionDescriptors,
 } from "@lmcstools/core/model";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
+import { useTranslation } from "react-i18next";
 import {
   createNativeStackNavigator,
   type NativeStackNavigationProp,
@@ -315,6 +316,7 @@ const ThreadSettingsSessionContext = createContext<ThreadSettingsSessionValue | 
 function ThreadSettingsSessionProvider(
   props: ThreadSettingsSessionProps & { readonly children: ReactNode },
 ) {
+  const { t } = useTranslation();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomSet(updateMobilePreferencesAtom);
   const favoritesLoaded = AsyncResult.isSuccess(preferences);
@@ -387,8 +389,8 @@ function ThreadSettingsSessionProvider(
     if (pendingModel) {
       if (!canCommitPendingModel(pendingModel, props.providerGroups)) {
         Alert.alert(
-          "Model unavailable",
-          "Set up this provider on web or desktop, or select another model.",
+          t("settings.threads.unavailableModelTitle"),
+          t("settings.threads.unavailableModelSetupDetail"),
         );
         return false;
       }
@@ -396,7 +398,7 @@ function ThreadSettingsSessionProvider(
       props.onSelectModel(pendingModel);
     }
     return true;
-  }, [pendingModel, props.onSelectModel, props.providerGroups]);
+  }, [pendingModel, props.onSelectModel, props.providerGroups, t]);
 
   const applyOptionChange = useCallback(
     (id: string, value: string | boolean) => {
