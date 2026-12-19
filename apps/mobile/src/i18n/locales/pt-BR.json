@@ -7,7 +7,9 @@
     "project": "Projeto",
     "environment": "Ambiente",
     "cancel": "Cancelar",
-    "continue": "Continuar"
+    "continue": "Continuar",
+    "newTask": "Nova tarefa",
+    "newThread": "Nova thread"
   },
   "nav": {
     "settings": "Configurações",
@@ -49,6 +51,8 @@
       "loadingDetail": "Verificando os ambientes salvos neste dispositivo.",
       "noEnvironmentTitle": "Nenhum ambiente conectado",
       "noEnvironmentDetail": "Adicione um ambiente para carregar projetos e iniciar sessões de programação.",
+      "inactiveEnvironmentTitle": "Nenhum ambiente ativo",
+      "inactiveEnvironmentDetail": "Ative um ambiente para carregar projetos e iniciar sessões de programação.",
       "unsupportedTitle": "Cliente não compatível",
       "unavailableTitle": "Ambiente indisponível",
       "unavailableDetail": "O ambiente salvo está offline. Verifique a URL ou inicie o ambiente e tente novamente.",
@@ -60,11 +64,14 @@
       "noThreadsDetail": "Inicie uma tarefa em um dos projetos conectados.",
       "addEnvironment": "Adicionar ambiente",
       "addProject": "Escolher origem do projeto",
-      "startTask": "Iniciar uma tarefa"
+      "startTask": "Iniciar uma tarefa",
+      "retryEnvironment": "Tentar conexão novamente",
+      "openEnvironments": "Gerenciar ambientes"
     },
     "threadListEmpty": {
       "noResults": "Nenhum resultado",
       "noResultsDetail": "Nenhuma thread corresponde a \"{{query}}\".",
+      "searching": "Buscando threads…",
       "clearSearch": "Limpar busca",
       "noThreadsInProject": "Nenhuma thread em {{project}}",
       "noThreadsInProjectDetail": "Escolha outro projeto ou inicie uma tarefa.",
@@ -82,6 +89,10 @@
       "loadingThreads": "Carregando threads…",
       "notConnected": "Desconectado",
       "openSettingsHint": "Abre as configurações de ambientes"
+    },
+    "splitEmpty": {
+      "selectThread": "Selecione uma thread",
+      "selectThreadDetail": "Escolha uma thread na barra lateral ou inicie uma nova tarefa."
     }
   },
   "settings": {

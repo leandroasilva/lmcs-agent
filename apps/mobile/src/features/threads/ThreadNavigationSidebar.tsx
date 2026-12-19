@@ -937,6 +937,19 @@ function ThreadNavigationSidebarPane(
   );
   // Snoozed threads need no special case: the shelf header is a list row
   // even while collapsed.
+  const listEmptyMessage = catalogState.isLoadingConnections
+    ? t("home.connectionStatus.loadingThreads")
+    : !catalogState.hasConnections
+      ? t("home.empty.noEnvironmentTitle")
+      : props.searchQuery.trim().length > 0
+        ? threadSearch.isPending
+          ? t("home.threadListEmpty.searching")
+          : t("home.threadListEmpty.noResults")
+        : selectedProjectScope !== null
+          ? t("home.threadListEmpty.noThreadsInProject", {
+              project: selectedProjectScope.title,
+            })
+          : t("home.threadListEmpty.noThreads");
   const listEmpty = (
     <Text
       className={
@@ -945,17 +958,7 @@ function ThreadNavigationSidebarPane(
           : "px-2 py-4 text-sm text-drawer-foreground-muted"
       }
     >
-      {catalogState.isLoadingConnections
-        ? "Loading threads…"
-        : Platform.OS === "android" && !catalogState.hasConnections
-          ? "No environments connected"
-          : props.searchQuery.trim().length > 0
-            ? threadSearch.isPending
-              ? "Searching thread messages…"
-              : "No matching threads"
-            : selectedProjectScope !== null
-              ? `No threads in ${selectedProjectScope.title}`
-              : "No threads yet"}
+      {listEmptyMessage}
     </Text>
   );
 

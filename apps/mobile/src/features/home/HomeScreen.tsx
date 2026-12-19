@@ -72,6 +72,7 @@ interface HomeScreenProps {
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
   readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
+  readonly hasEnabledEnvironment: boolean;
   readonly environments: ReadonlyArray<
     HomeListFilterMenuEnvironment & Pick<WorkspaceEnvironment, "connectionState">
   >;
@@ -86,6 +87,8 @@ interface HomeScreenProps {
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onAddProject: () => void;
+  readonly onRetryEnvironment: () => void;
+  readonly onOpenEnvironments: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
@@ -147,6 +150,8 @@ interface HomeEmptyCopy {
   readonly loadingDetail: string;
   readonly noEnvironmentTitle: string;
   readonly noEnvironmentDetail: string;
+  readonly inactiveEnvironmentTitle: string;
+  readonly inactiveEnvironmentDetail: string;
   readonly unsupportedTitle: string;
   readonly unavailableTitle: string;
   readonly unavailableDetail: string;
@@ -158,12 +163,18 @@ interface HomeEmptyCopy {
   readonly noThreadsDetail: string;
 }
 
-type HomeEmptyAction = "add-environment" | "add-project" | "new-task";
+type HomeEmptyAction =
+  | "add-environment"
+  | "add-project"
+  | "new-task"
+  | "retry-environment"
+  | "open-environments";
 
 function deriveEmptyState(
   props: {
     readonly catalogState: WorkspaceState;
     readonly projectCount: number;
+    readonly hasEnabledEnvironment: boolean;
   },
   copy: HomeEmptyCopy,
 ): {
@@ -190,6 +201,15 @@ function deriveEmptyState(
     };
   }
 
+  if (catalogState.connectionState === "available" && !props.hasEnabledEnvironment) {
+    return {
+      title: copy.inactiveEnvironmentTitle,
+      detail: copy.inactiveEnvironmentDetail,
+      loading: false,
+      action: "open-environments",
+    };
+  }
+
   if (
     (catalogState.connectionState === "available" ||
       catalogState.connectionState === "offline" ||
@@ -204,6 +224,11 @@ function deriveEmptyState(
           : copy.unavailableTitle,
       detail: catalogState.connectionError ?? copy.unavailableDetail,
       loading: false,
+      ...(catalogState.connectionState === "available" ||
+      catalogState.connectionState === "offline" ||
+      catalogState.connectionState === "error"
+        ? { action: "retry-environment" as const }
+        : {}),
     };
   }
 
@@ -886,12 +911,15 @@ export function HomeScreen(props: HomeScreenProps) {
     {
       catalogState: props.catalogState,
       projectCount: props.projects.length,
+      hasEnabledEnvironment: props.hasEnabledEnvironment,
     },
     {
       loadingTitle: t("home.empty.loadingTitle"),
       loadingDetail: t("home.empty.loadingDetail"),
       noEnvironmentTitle: t("home.empty.noEnvironmentTitle"),
       noEnvironmentDetail: t("home.empty.noEnvironmentDetail"),
+      inactiveEnvironmentTitle: t("home.empty.inactiveEnvironmentTitle"),
+      inactiveEnvironmentDetail: t("home.empty.inactiveEnvironmentDetail"),
       unsupportedTitle: t("home.empty.unsupportedTitle"),
       unavailableTitle: t("home.empty.unavailableTitle"),
       unavailableDetail: t("home.empty.unavailableDetail"),
@@ -951,6 +979,44 @@ export function HomeScreen(props: HomeScreenProps) {
                       variant="extended"
                       tone="primary"
                       onPress={props.onAddProject}
+                    />
+                  ) : undefined
+                }
+                variant="plain"
+              />
+            ) : emptyState.action === "retry-environment" ? (
+              <EmptyState
+                title={emptyState.title}
+                detail={emptyState.detail}
+                actionLabel={t("home.empty.retryEnvironment")}
+                onAction={props.onRetryEnvironment}
+                action={
+                  Platform.OS === "android" ? (
+                    <MaterialFloatingActionButton
+                      label={t("home.empty.retryEnvironment")}
+                      icon="arrow.clockwise"
+                      variant="extended"
+                      tone="primary"
+                      onPress={props.onRetryEnvironment}
+                    />
+                  ) : undefined
+                }
+                variant="plain"
+              />
+            ) : emptyState.action === "open-environments" ? (
+              <EmptyState
+                title={emptyState.title}
+                detail={emptyState.detail}
+                actionLabel={t("home.empty.openEnvironments")}
+                onAction={props.onOpenEnvironments}
+                action={
+                  Platform.OS === "android" ? (
+                    <MaterialFloatingActionButton
+                      label={t("home.empty.openEnvironments")}
+                      icon="gearshape"
+                      variant="extended"
+                      tone="primary"
+                      onPress={props.onOpenEnvironments}
                     />
                   ) : undefined
                 }
