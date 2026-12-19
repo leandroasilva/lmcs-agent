@@ -47,7 +47,6 @@ interface SessionContext {
   pending: Map<string, Deferred.Deferred<ProviderApprovalDecision>>;
   model: string;
 }
-
 export function makeLocalLlmAdapter(
   config: LocalLlmSettings,
   options: {
