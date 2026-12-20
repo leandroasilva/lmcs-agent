@@ -13,6 +13,9 @@ describe("buildHomeListFilterMenu", () => {
       ],
       selectedEnvironmentId: null,
       selectedProjectKey: "environment-1:project-1",
+      attentionTitle: "Needs you (0)",
+      attentionOnly: false,
+      onToggleAttention: vi.fn(),
       onEnvironmentChange: vi.fn(),
       onProjectChange,
     });
