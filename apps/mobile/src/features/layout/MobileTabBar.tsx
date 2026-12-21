@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { AppText } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
+import { useAdaptiveWorkspaceLayout } from "./AdaptiveWorkspaceLayout";
 
 export type MobileTab = "chats" | "files" | "settings";
 
@@ -15,12 +16,16 @@ export function MobileTabBar(props: {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
+  const { togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
   const tabs = [
     {
       id: "chats" as const,
       label: t("mobile.tabs.chats"),
       icon: "text.bubble" as const,
-      onPress: () => navigation.navigate("Home"),
+      onPress: () => {
+        if (props.thread !== null) togglePrimarySidebar();
+        else navigation.navigate("Home");
+      },
     },
     {
       id: "files" as const,

@@ -19,7 +19,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Platform, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, useWindowDimensions, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useDerivedValue,
@@ -236,6 +236,7 @@ function AdaptiveWorkspaceLayoutContent(
   const navigation = useNavigation();
   const activeRoleOwner = useRef<symbol | null>(null);
   const [primarySidebarPreferredVisible, setPrimarySidebarPreferredVisible] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const showPrimarySidebar = pathname === "/" || primarySidebarPreferredVisible;
   const [supplementaryPanePreferredVisible, setSupplementaryPanePreferredVisible] = useState(true);
   const [supplementaryPanePreferredWidth, setSupplementaryPanePreferredWidth] = useState<
@@ -348,6 +349,10 @@ function AdaptiveWorkspaceLayoutContent(
     };
   }, []);
   const togglePrimarySidebar = useCallback(() => {
+    if (!layout.usesSplitView) {
+      setMobileSidebarOpen((open) => !open);
+      return;
+    }
     if (pathname === "/") {
       return;
     }
@@ -357,13 +362,22 @@ function AdaptiveWorkspaceLayoutContent(
       return;
     }
     setPrimarySidebarPreferredVisible((current) => !current);
-  }, [panes.primarySidebarSuppressedByAuxiliary, panes.primarySidebarVisible, pathname]);
+  }, [
+    layout.usesSplitView,
+    panes.primarySidebarSuppressedByAuxiliary,
+    panes.primarySidebarVisible,
+    pathname,
+  ]);
   const revealPrimarySidebar = useCallback(() => {
+    if (!layout.usesSplitView) {
+      setMobileSidebarOpen(true);
+      return;
+    }
     if (panes.primarySidebarSuppressedByAuxiliary) {
       setFileInspectorPreferredVisible(false);
     }
     setPrimarySidebarPreferredVisible(true);
-  }, [panes.primarySidebarSuppressedByAuxiliary]);
+  }, [layout.usesSplitView, panes.primarySidebarSuppressedByAuxiliary]);
   const handleToggleSidebarCommand = useCallback(() => {
     togglePrimarySidebar();
     return true;
@@ -508,6 +522,7 @@ function AdaptiveWorkspaceLayoutContent(
         params,
       });
       if (overlayState !== null) {
+        setMobileSidebarOpen(false);
         setFileInspectorPreferredVisible(false);
         navigation.dispatch(CommonActions.reset(overlayState));
         return;
@@ -518,14 +533,17 @@ function AdaptiveWorkspaceLayoutContent(
           return;
         }
         setFileInspectorPreferredVisible(false);
+        setMobileSidebarOpen(false);
         navigation.navigate("Thread", params);
         return;
       }
       if (navigationAction === "replace") {
         setFileInspectorPreferredVisible(false);
+        setMobileSidebarOpen(false);
         navigation.dispatch(StackActions.replace("Thread", params));
         return;
       }
+      setMobileSidebarOpen(false);
       navigation.navigate("Thread", params);
     },
     [layout.usesSplitView, pathname, navigation, selectedThreadKey, props.workspaceRouteKey],
@@ -641,6 +659,34 @@ function AdaptiveWorkspaceLayoutContent(
             setAuxiliaryPaneWidth={setAuxiliaryPaneWidth}
             onClosed={handleWorkspaceInspectorClosed}
           />
+          {!layout.usesSplitView && mobileSidebarOpen ? (
+            <View className="absolute inset-0 z-50 flex-row bg-black/40">
+              <View
+                className="h-full border-r border-border bg-drawer"
+                style={{ width: Math.min(width * 0.86, 360) }}
+              >
+                <ThreadNavigationSidebar
+                  width={Math.min(width * 0.86, 360)}
+                  visible
+                  onRequestVisibility={() => setMobileSidebarOpen(false)}
+                  selectedThreadKey={selectedThreadKey}
+                  onOpenSettings={handleOpenSettings}
+                  onOpenEnvironmentSettings={handleOpenEnvironmentSettings}
+                  onNewThreadInProject={handleNewThreadInProject}
+                  onNewThreadOnBranch={handleNewThreadOnBranch}
+                  onSelectThread={handleSelectThread}
+                  onSearchQueryChange={setPrimarySidebarSearchQuery}
+                  searchQuery={primarySidebarSearchQuery}
+                />
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close thread sidebar"
+                className="flex-1"
+                onPress={() => setMobileSidebarOpen(false)}
+              />
+            </View>
+          ) : null}
         </View>
       </AdaptiveWorkspaceContext.Provider>
     </HomeListOptionsProvider>
