@@ -169,6 +169,35 @@ export const resolveAdb = Effect.gen(function* () {
   });
 });
 
+const resolveVp = Effect.gen(function* () {
+  if (yield* isCommandAvailable("vp")) return "vp";
+  const path = yield* Path.Path;
+  const platform = yield* HostProcessPlatform;
+  const candidate = path.join(
+    (yield* roots).repo,
+    "node_modules/.bin",
+    platform === "win32" ? "vp.cmd" : "vp",
+  );
+  if (yield* isCommandAvailable(candidate)) return candidate;
+  return yield* new NativeClientError({
+    message: "vp was not found on PATH or in this repository's node_modules/.bin.",
+  });
+});
+
+function repairGeneratedWidgetInfoPlistReference(project: string): string {
+  const marker = "/* ExpoWidgetsTarget */ = {";
+  const markerIndex = project.indexOf(marker);
+  if (markerIndex === -1) return project;
+  const groupStart = project.lastIndexOf("\n", markerIndex) + 1;
+  const groupEnd = project.indexOf("\n\t\t};", markerIndex);
+  if (groupEnd === -1) return project;
+  const group = project.slice(groupStart, groupEnd);
+  const repaired = group.replace(/^\s+[A-F0-9]{24} \/\* Info\.plist \*\/,[\t ]*\r?\n/m, "");
+  return repaired === group
+    ? project
+    : project.slice(0, groupStart) + repaired + project.slice(groupEnd);
+}
+
 const command = Effect.fn("nativeClient.command")(function* (
   program: string,
   args: string[],
@@ -338,13 +367,16 @@ const main = Command.make(
               "Native directory contains tracked files; clean prebuild would overwrite them.",
           });
         yield* command(
-          "vp",
+          yield* resolveVp,
           ["exec", "expo", "prebuild", "--clean", "--platform", platform, "--no-install"],
           true,
         );
         if (platform === "ios") {
-          const output = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-client-" });
           const { mobile } = yield* roots;
+          const projectPath = path.join(mobile, "ios/LMCSCodeDev.xcodeproj/project.pbxproj");
+          const project = yield* fs.readFileString(projectPath);
+          yield* fs.writeFileString(projectPath, repairGeneratedWidgetInfoPlistReference(project));
+          const output = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-client-" });
           yield* command("pod", ["install"], true, path.join(mobile, "ios"));
           // Target this simulator only, without Expo's desktop activation or log streaming.
           yield* command(
@@ -377,7 +409,7 @@ const main = Command.make(
           );
         } else {
           yield* command(
-            "vp",
+            yield* resolveVp,
             [
               "exec",
               "expo",

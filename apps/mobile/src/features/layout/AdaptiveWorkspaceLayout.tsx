@@ -54,6 +54,10 @@ import {
 import { AndroidHomeFabLayout } from "../home/AndroidHomeFab";
 import { HomeListOptionsProvider } from "../home/home-list-options";
 import { ThreadNavigationSidebar } from "../threads/ThreadNavigationSidebar";
+import { useProjects, useThreadShells } from "../../state/entities";
+import { AppText } from "../../components/AppText";
+import { SymbolView } from "../../components/AppSymbol";
+import { useTranslation } from "react-i18next";
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
 import { WORKSPACE_PANE_TIMING } from "./workspace-pane-animation";
 import { WorkspaceInspectorPane } from "./workspace-inspector-pane";
@@ -79,6 +83,8 @@ interface AdaptiveWorkspaceContextValue {
   readonly showAuxiliaryPane: (role: WorkspaceAuxiliaryPaneRole) => void;
   readonly toggleAuxiliaryPane: () => void;
   readonly togglePrimarySidebar: () => void;
+  readonly toggleMobileContext: () => void;
+  readonly mobileContextOpen: boolean;
   readonly setAuxiliaryPaneWidth: (width: number) => void;
 }
 
@@ -105,6 +111,8 @@ const AdaptiveWorkspaceContext = createContext<AdaptiveWorkspaceContextValue>({
   showAuxiliaryPane: () => undefined,
   toggleAuxiliaryPane: () => undefined,
   togglePrimarySidebar: () => undefined,
+  toggleMobileContext: () => undefined,
+  mobileContextOpen: false,
   setAuxiliaryPaneWidth: () => undefined,
 });
 
@@ -155,7 +163,6 @@ export function useRegisterWorkspaceInspector(render: (() => ReactNode) | undefi
   }, [navigation, render, route]);
 
   const wrappedRenderRef = useRef(wrappedRender);
-  wrappedRenderRef.current = wrappedRender;
   const focusedRef = useRef(false);
   const deactivateRef = useRef<(() => void) | null>(null);
 
@@ -166,6 +173,16 @@ export function useRegisterWorkspaceInspector(render: (() => ReactNode) | undefi
     }
     deactivateRef.current = registerWorkspaceInspector(wrappedRenderRef.current);
   }, [registerWorkspaceInspector]);
+
+  // Keep the event-driven registration in sync without writing to a ref during
+  // render. Navigation can blur a frozen subtree, so this still needs the
+  // focus refs above rather than relying on render order alone.
+  useEffect(() => {
+    wrappedRenderRef.current = wrappedRender;
+    if (focusedRef.current) {
+      syncRegistration();
+    }
+  }, [syncRegistration, wrappedRender]);
 
   // Focus lifecycle. Blur/focus events fire even when the blurred subtree is
   // frozen (events are navigation-driven, renders are not).
@@ -180,13 +197,6 @@ export function useRegisterWorkspaceInspector(render: (() => ReactNode) | undefi
     }, [syncRegistration]),
   );
 
-  // Content changes while focused re-register in place.
-  useEffect(() => {
-    if (focusedRef.current) {
-      syncRegistration();
-    }
-  }, [syncRegistration, wrappedRender]);
-
   // Unmount: hand the pane back (owner-guarded, so a route that already
   // took over is unaffected).
   useEffect(
@@ -200,6 +210,7 @@ export function useRegisterWorkspaceInspector(render: (() => ReactNode) | undefi
 
 export function AdaptiveWorkspaceLayout(props: {
   readonly children: ReactNode;
+  readonly footer?: ReactNode;
   readonly pathname: string;
   readonly workspaceRouteKey: string | undefined;
 }) {
@@ -221,9 +232,89 @@ export function AdaptiveWorkspaceLayout(props: {
   );
 }
 
+function MobileThreadContextDrawer(props: {
+  readonly thread: { readonly environmentId: string; readonly threadId: string };
+  readonly onClose: () => void;
+  readonly onOpenFiles: () => void;
+  readonly onOpenGit: () => void;
+}) {
+  const { t } = useTranslation();
+  const threads = useThreadShells();
+  const projects = useProjects();
+  const thread = threads.find(
+    (candidate) =>
+      String(candidate.environmentId) === props.thread.environmentId &&
+      String(candidate.id) === props.thread.threadId,
+  );
+  const project = thread
+    ? projects.find(
+        (candidate) =>
+          candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
+      )
+    : undefined;
+
+  return (
+    <View className="absolute inset-0 z-50 flex-row bg-black/40">
+      <Pressable className="flex-1" onPress={props.onClose} />
+      <View
+        className="h-full border-l border-border bg-drawer px-5 pt-12"
+        style={{ width: "86%", maxWidth: 380 }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.context.close")}
+          className="mb-6 self-end rounded-full p-2"
+          onPress={props.onClose}
+        >
+          <SymbolView name="xmark" size={20} tintColorClassName="accent-foreground-muted" />
+        </Pressable>
+        <AppText className="mb-1 text-xs font-semibold uppercase tracking-wider text-foreground-muted">
+          {project?.title ?? t("common.project")}
+        </AppText>
+        <AppText className="mb-2 text-xl font-semibold text-foreground" numberOfLines={2}>
+          {thread?.title ?? t("mobile.context.thread")}
+        </AppText>
+        {thread?.branch ? (
+          <View className="mb-6 flex-row items-center gap-2">
+            <SymbolView
+              name="arrow.triangle.branch"
+              size={16}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <AppText className="text-sm text-foreground-muted" numberOfLines={1}>
+              {thread.branch}
+            </AppText>
+          </View>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          className="mb-2 flex-row items-center gap-3 rounded-xl bg-secondary px-4 py-3"
+          onPress={props.onOpenFiles}
+        >
+          <SymbolView name="folder" size={18} tintColorClassName="accent-icon" />
+          <AppText className="text-sm font-medium text-foreground">
+            {t("mobile.tabs.files")}
+          </AppText>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          className="flex-row items-center gap-3 rounded-xl bg-secondary px-4 py-3"
+          onPress={props.onOpenGit}
+        >
+          <SymbolView name="arrow.triangle.branch" size={18} tintColorClassName="accent-icon" />
+          <AppText className="text-sm font-medium text-foreground">
+            {t("mobile.context.git")}
+          </AppText>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function AdaptiveWorkspaceLayoutContent(
   props: {
     readonly children: ReactNode;
+    readonly footer?: ReactNode;
     readonly pathname: string;
     readonly workspaceRouteKey: string | undefined;
   } & {
@@ -237,6 +328,7 @@ function AdaptiveWorkspaceLayoutContent(
   const activeRoleOwner = useRef<symbol | null>(null);
   const [primarySidebarPreferredVisible, setPrimarySidebarPreferredVisible] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [mobileContextOpen, setMobileContextOpen] = useState(false);
   const showPrimarySidebar = pathname === "/" || primarySidebarPreferredVisible;
   const [supplementaryPanePreferredVisible, setSupplementaryPanePreferredVisible] = useState(true);
   const [supplementaryPanePreferredWidth, setSupplementaryPanePreferredWidth] = useState<
@@ -350,6 +442,7 @@ function AdaptiveWorkspaceLayoutContent(
   }, []);
   const togglePrimarySidebar = useCallback(() => {
     if (!layout.usesSplitView) {
+      setMobileContextOpen(false);
       setMobileSidebarOpen((open) => !open);
       return;
     }
@@ -370,6 +463,7 @@ function AdaptiveWorkspaceLayoutContent(
   ]);
   const revealPrimarySidebar = useCallback(() => {
     if (!layout.usesSplitView) {
+      setMobileContextOpen(false);
       setMobileSidebarOpen(true);
       return;
     }
@@ -378,6 +472,10 @@ function AdaptiveWorkspaceLayoutContent(
     }
     setPrimarySidebarPreferredVisible(true);
   }, [layout.usesSplitView, panes.primarySidebarSuppressedByAuxiliary]);
+  const toggleMobileContext = useCallback(() => {
+    setMobileSidebarOpen(false);
+    setMobileContextOpen((open) => !open);
+  }, []);
   const handleToggleSidebarCommand = useCallback(() => {
     togglePrimarySidebar();
     return true;
@@ -480,7 +578,7 @@ function AdaptiveWorkspaceLayoutContent(
   );
   useEffect(() => {
     const targetWidth = panes.primarySidebarVisible ? (layout.listPaneWidth ?? 0) : 0;
-    renderedSidebarWidth.value = withTiming(targetWidth, WORKSPACE_PANE_TIMING);
+    renderedSidebarWidth.set(withTiming(targetWidth, WORKSPACE_PANE_TIMING));
   }, [layout.listPaneWidth, panes.primarySidebarVisible, renderedSidebarWidth]);
   const sidebarAnimatedStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, renderedSidebarWidth.value / 80),
@@ -562,6 +660,8 @@ function AdaptiveWorkspaceLayoutContent(
       showAuxiliaryPane,
       toggleAuxiliaryPane,
       togglePrimarySidebar,
+      toggleMobileContext,
+      mobileContextOpen,
       setAuxiliaryPaneWidth,
     }),
     [
@@ -577,116 +677,136 @@ function AdaptiveWorkspaceLayoutContent(
       setAuxiliaryPaneWidth,
       toggleAuxiliaryPane,
       togglePrimarySidebar,
+      toggleMobileContext,
+      mobileContextOpen,
     ],
   );
 
   return (
     <HomeListOptionsProvider projectGroupingMode={projectGroupingMode}>
       <AdaptiveWorkspaceContext.Provider value={contextValue}>
-        <View testID="adaptive-workspace-layout" className="flex-1 flex-row">
-          {shouldRenderPrimarySidebar && layout.listPaneWidth !== null ? (
-            <Animated.View
-              className="self-stretch overflow-hidden"
-              accessibilityElementsHidden={!panes.primarySidebarVisible}
-              collapsable={false}
-              importantForAccessibility={
-                panes.primarySidebarVisible ? "auto" : "no-hide-descendants"
-              }
-              pointerEvents={panes.primarySidebarVisible ? "auto" : "none"}
-              style={sidebarAnimatedStyle}
-            >
-              <View className="flex-1" style={{ width: layout.listPaneWidth }}>
-                <RenderErrorBoundary
-                  renderFallback={(fallback) => (
-                    <RenderFailureView
-                      {...fallback}
-                      title="The sidebar couldn't be displayed"
-                      exit={{ label: "Open settings", onPress: handleOpenSettings }}
-                    />
-                  )}
-                >
-                  <AndroidHomeFabLayout sidebar onStartNewTask={handleStartNewTask}>
-                    <ThreadNavigationSidebar
-                      width={layout.listPaneWidth}
-                      visible={panes.primarySidebarVisible}
-                      onRequestVisibility={revealPrimarySidebar}
-                      selectedThreadKey={selectedThreadKey}
-                      onOpenSettings={handleOpenSettings}
-                      onOpenEnvironmentSettings={handleOpenEnvironmentSettings}
-                      onNewThreadInProject={handleNewThreadInProject}
-                      onNewThreadOnBranch={handleNewThreadOnBranch}
-                      onSelectThread={handleSelectThread}
-                      onSearchQueryChange={setPrimarySidebarSearchQuery}
-                      searchQuery={primarySidebarSearchQuery}
-                    />
-                  </AndroidHomeFabLayout>
-                </RenderErrorBoundary>
-              </View>
-            </Animated.View>
-          ) : null}
-          <View
-            className={
-              Platform.OS === "android"
-                ? "flex-1 overflow-hidden bg-header"
-                : "flex-1 overflow-hidden bg-screen"
-            }
-            collapsable={false}
-          >
+        <View className="flex-1">
+          <View testID="adaptive-workspace-layout" className="flex-1 flex-row">
+            {shouldRenderPrimarySidebar && layout.listPaneWidth !== null ? (
+              <Animated.View
+                className="self-stretch overflow-hidden"
+                accessibilityElementsHidden={!panes.primarySidebarVisible}
+                collapsable={false}
+                importantForAccessibility={
+                  panes.primarySidebarVisible ? "auto" : "no-hide-descendants"
+                }
+                pointerEvents={panes.primarySidebarVisible ? "auto" : "none"}
+                style={sidebarAnimatedStyle}
+              >
+                <View className="flex-1" style={{ width: layout.listPaneWidth }}>
+                  <RenderErrorBoundary
+                    renderFallback={(fallback) => (
+                      <RenderFailureView
+                        {...fallback}
+                        title="The sidebar couldn't be displayed"
+                        exit={{ label: "Open settings", onPress: handleOpenSettings }}
+                      />
+                    )}
+                  >
+                    <AndroidHomeFabLayout sidebar onStartNewTask={handleStartNewTask}>
+                      <ThreadNavigationSidebar
+                        width={layout.listPaneWidth}
+                        visible={panes.primarySidebarVisible}
+                        onRequestVisibility={revealPrimarySidebar}
+                        selectedThreadKey={selectedThreadKey}
+                        onOpenSettings={handleOpenSettings}
+                        onOpenEnvironmentSettings={handleOpenEnvironmentSettings}
+                        onNewThreadInProject={handleNewThreadInProject}
+                        onNewThreadOnBranch={handleNewThreadOnBranch}
+                        onSelectThread={handleSelectThread}
+                        onSearchQueryChange={setPrimarySidebarSearchQuery}
+                        searchQuery={primarySidebarSearchQuery}
+                      />
+                    </AndroidHomeFabLayout>
+                  </RenderErrorBoundary>
+                </View>
+              </Animated.View>
+            ) : null}
             <View
-              collapsable={false}
-              style={
-                contentSettledWidth !== null
-                  ? {
-                      flex: 1,
-                      width: contentSettledWidth,
-                    }
-                  : { flex: 1 }
+              className={
+                Platform.OS === "android"
+                  ? "flex-1 overflow-hidden bg-header"
+                  : "flex-1 overflow-hidden bg-screen"
               }
+              collapsable={false}
             >
-              <WorkspaceContentWidthContext
-                value={layout.usesSplitView ? renderedContentWidth : null}
-              >
-                {props.children}
-              </WorkspaceContentWidthContext>
-            </View>
-          </View>
-          <WorkspaceInspectorPane
-            pathname={props.pathname}
-            renderedInspectorWidth={renderedInspectorWidth}
-            active={workspaceInspector?.active ?? false}
-            panes={panes}
-            renderInspector={workspaceInspector?.render}
-            setAuxiliaryPaneWidth={setAuxiliaryPaneWidth}
-            onClosed={handleWorkspaceInspectorClosed}
-          />
-          {!layout.usesSplitView && mobileSidebarOpen ? (
-            <View className="absolute inset-0 z-50 flex-row bg-black/40">
               <View
-                className="h-full border-r border-border bg-drawer"
-                style={{ width: Math.min(width * 0.86, 360) }}
+                collapsable={false}
+                style={
+                  contentSettledWidth !== null
+                    ? {
+                        flex: 1,
+                        width: contentSettledWidth,
+                      }
+                    : { flex: 1 }
+                }
               >
-                <ThreadNavigationSidebar
-                  width={Math.min(width * 0.86, 360)}
-                  visible
-                  onRequestVisibility={() => setMobileSidebarOpen(false)}
-                  selectedThreadKey={selectedThreadKey}
-                  onOpenSettings={handleOpenSettings}
-                  onOpenEnvironmentSettings={handleOpenEnvironmentSettings}
-                  onNewThreadInProject={handleNewThreadInProject}
-                  onNewThreadOnBranch={handleNewThreadOnBranch}
-                  onSelectThread={handleSelectThread}
-                  onSearchQueryChange={setPrimarySidebarSearchQuery}
-                  searchQuery={primarySidebarSearchQuery}
-                />
+                <WorkspaceContentWidthContext
+                  value={layout.usesSplitView ? renderedContentWidth : null}
+                >
+                  {props.children}
+                </WorkspaceContentWidthContext>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close thread sidebar"
-                className="flex-1"
-                onPress={() => setMobileSidebarOpen(false)}
-              />
             </View>
-          ) : null}
+            <WorkspaceInspectorPane
+              pathname={props.pathname}
+              renderedInspectorWidth={renderedInspectorWidth}
+              active={workspaceInspector?.active ?? false}
+              panes={panes}
+              renderInspector={workspaceInspector?.render}
+              setAuxiliaryPaneWidth={setAuxiliaryPaneWidth}
+              onClosed={handleWorkspaceInspectorClosed}
+            />
+            {!layout.usesSplitView && mobileSidebarOpen ? (
+              <View className="absolute inset-0 z-50 flex-row bg-black/40">
+                <View
+                  className="h-full border-r border-border bg-drawer"
+                  style={{ width: Math.min(width * 0.86, 360) }}
+                >
+                  <ThreadNavigationSidebar
+                    width={Math.min(width * 0.86, 360)}
+                    visible
+                    onRequestVisibility={() => setMobileSidebarOpen(false)}
+                    selectedThreadKey={selectedThreadKey}
+                    onOpenSettings={handleOpenSettings}
+                    onOpenEnvironmentSettings={handleOpenEnvironmentSettings}
+                    onNewThreadInProject={handleNewThreadInProject}
+                    onNewThreadOnBranch={handleNewThreadOnBranch}
+                    onSelectThread={handleSelectThread}
+                    onSearchQueryChange={setPrimarySidebarSearchQuery}
+                    searchQuery={primarySidebarSearchQuery}
+                  />
+                </View>
+                <Pressable className="flex-1" onPress={() => setMobileSidebarOpen(false)} />
+              </View>
+            ) : null}
+            {!layout.usesSplitView && mobileContextOpen && activeThread ? (
+              <MobileThreadContextDrawer
+                thread={activeThread}
+                onClose={() => setMobileContextOpen(false)}
+                onOpenFiles={() => {
+                  setMobileContextOpen(false);
+                  navigation.navigate("ThreadFiles", {
+                    environmentId: activeThread.environmentId,
+                    threadId: activeThread.threadId,
+                  });
+                }}
+                onOpenGit={() => {
+                  setMobileContextOpen(false);
+                  navigation.navigate("GitOverview", {
+                    environmentId: activeThread.environmentId,
+                    threadId: activeThread.threadId,
+                  });
+                }}
+              />
+            ) : null}
+          </View>
+          {props.footer}
         </View>
       </AdaptiveWorkspaceContext.Provider>
     </HomeListOptionsProvider>

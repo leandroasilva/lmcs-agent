@@ -15,7 +15,13 @@
     "tabs": {
       "chats": "Conversas",
       "files": "Arquivos",
+      "context": "Contexto",
       "settings": "Configurações"
+    },
+    "context": {
+      "close": "Fechar painel de contexto",
+      "thread": "Contexto da conversa",
+      "git": "Git"
     }
   },
   "nav": {

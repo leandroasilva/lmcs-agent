@@ -7,7 +7,7 @@ import { AppText } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { useAdaptiveWorkspaceLayout } from "./AdaptiveWorkspaceLayout";
 
-export type MobileTab = "chats" | "files" | "settings";
+export type MobileTab = "chats" | "files" | "context" | "settings";
 
 export function MobileTabBar(props: {
   readonly active: MobileTab;
@@ -16,7 +16,8 @@ export function MobileTabBar(props: {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
-  const { togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
+  const { togglePrimarySidebar, toggleMobileContext, mobileContextOpen } =
+    useAdaptiveWorkspaceLayout();
   const tabs = [
     {
       id: "chats" as const,
@@ -32,18 +33,29 @@ export function MobileTabBar(props: {
       label: t("mobile.tabs.files"),
       icon: "folder" as const,
       onPress: () => {
-        if (props.thread) navigation.navigate("ThreadFiles", props.thread);
+        if (props.thread) {
+          if (mobileContextOpen) toggleMobileContext();
+          navigation.navigate("ThreadFiles", props.thread);
+        }
       },
+    },
+    {
+      id: "context" as const,
+      label: t("mobile.tabs.context"),
+      icon: "info.circle" as const,
+      onPress: toggleMobileContext,
     },
     {
       id: "settings" as const,
       label: t("mobile.tabs.settings"),
       icon: "gearshape" as const,
-      onPress: () =>
+      onPress: () => {
+        if (mobileContextOpen) toggleMobileContext();
         navigation.navigate("SettingsSheet", {
           screen: "SettingsContent",
           params: { screen: "Settings" },
-        }),
+        });
+      },
     },
   ];
 
@@ -54,18 +66,18 @@ export function MobileTabBar(props: {
       style={{ paddingBottom: Math.max(insets.bottom, 8) }}
     >
       {tabs.map((tab) => {
-        const active = props.active === tab.id;
+        const active = (mobileContextOpen ? "context" : props.active) === tab.id;
         return (
           <Pressable
             key={tab.id}
             accessibilityRole="tab"
             accessibilityState={{
               selected: active,
-              disabled: tab.id === "files" && props.thread === null,
+              disabled: (tab.id === "files" || tab.id === "context") && props.thread === null,
             }}
             accessibilityLabel={tab.label}
             className="flex-1 items-center justify-center gap-1 py-1"
-            disabled={tab.id === "files" && props.thread === null}
+            disabled={(tab.id === "files" || tab.id === "context") && props.thread === null}
             onPress={tab.onPress}
           >
             <SymbolView

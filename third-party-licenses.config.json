@@ -147,7 +147,7 @@
       "bundles": ["mobile"],
       "license": "MIT",
       "name": "Expo text editor implementation",
-      "noticeFile": "apps/mobile/modules/t3-composer-editor/LICENSE",
+      "noticeFile": "apps/mobile/modules/lmcs-composer-editor/LICENSE",
       "sourceUrl": "https://github.com/expo/expo"
     }
   ],

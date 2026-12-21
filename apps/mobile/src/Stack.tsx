@@ -519,6 +519,7 @@ function workspaceLocationFromState(state: NavigationState) {
   return {
     pathname: path.startsWith("/") ? path : `/${path}`,
     routeKey: effectiveState.routes[effectiveState.index]?.key,
+    routeName: effectiveState.routes[effectiveState.index]?.name,
   };
 }
 
@@ -564,9 +565,10 @@ function RootStackLayout(props: {
   const path = getPathFromState(props.state, navigationPathConfig);
   const pathname = path.startsWith("/") ? path : `/${path}`;
   const workspaceLocation = workspaceLocationFromState(props.state);
-  const rootRouteName = props.state.routes[props.state.index]?.name;
   const mobileWorkspaceRoute =
-    rootRouteName === "Home" || rootRouteName === "Thread" || rootRouteName === "ThreadFiles";
+    workspaceLocation.routeName === "Home" ||
+    workspaceLocation.routeName === "Thread" ||
+    workspaceLocation.routeName === "ThreadFiles";
   const activeThreadMatch = workspaceLocation.pathname.match(/^\/threads\/([^/]+)\/([^/]+)/);
   const activeThread = activeThreadMatch
     ? { environmentId: activeThreadMatch[1]!, threadId: activeThreadMatch[2]! }
@@ -581,16 +583,18 @@ function RootStackLayout(props: {
           <AdaptiveWorkspaceLayout
             pathname={workspaceLocation.pathname}
             workspaceRouteKey={workspaceLocation.routeKey}
+            footer={
+              Platform.OS !== "web" && mobileWorkspaceRoute ? (
+                <MobileTabBar
+                  active={workspaceLocation.routeName === "ThreadFiles" ? "files" : "chats"}
+                  thread={activeThread}
+                />
+              ) : null
+            }
           >
             {props.children}
             <HardwareKeyboardCommandOverlay />
           </AdaptiveWorkspaceLayout>
-          {Platform.OS !== "web" && mobileWorkspaceRoute ? (
-            <MobileTabBar
-              active={rootRouteName === "ThreadFiles" ? "files" : "chats"}
-              thread={activeThread}
-            />
-          ) : null}
         </View>
       </ExistingThreadSettingsRouteProvider>
     </HardwareKeyboardCommandProvider>

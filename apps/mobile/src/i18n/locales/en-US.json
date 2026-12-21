@@ -15,7 +15,13 @@
     "tabs": {
       "chats": "Chats",
       "files": "Files",
+      "context": "Context",
       "settings": "Settings"
+    },
+    "context": {
+      "close": "Close context panel",
+      "thread": "Thread context",
+      "git": "Git"
     }
   },
   "nav": {
