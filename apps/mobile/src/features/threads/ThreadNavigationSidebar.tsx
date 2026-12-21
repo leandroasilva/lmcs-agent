@@ -921,10 +921,22 @@ function ThreadNavigationSidebarPane(
         projects: projectFilterOptions,
         selectedEnvironmentId: options.selectedEnvironmentId,
         selectedProjectKey,
+        attentionTitle: `${t("settings.threads.needsYou")} (${attentionCount})`,
+        attentionOnly,
+        onToggleAttention: () => setAttentionOnly((value) => !value),
         onEnvironmentChange: setSelectedEnvironmentId,
         onProjectChange: setSelectedProjectKey,
       }),
-    [environments, options, projectFilterOptions, selectedProjectKey, setSelectedEnvironmentId],
+    [
+      attentionCount,
+      attentionOnly,
+      environments,
+      options,
+      projectFilterOptions,
+      selectedProjectKey,
+      setSelectedEnvironmentId,
+      t,
+    ],
   );
   const nativeHeaderItems = useMemo(
     () =>
