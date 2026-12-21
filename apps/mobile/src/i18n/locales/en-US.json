@@ -11,6 +11,13 @@
     "newTask": "New task",
     "newThread": "New thread"
   },
+  "mobile": {
+    "tabs": {
+      "chats": "Chats",
+      "files": "Files",
+      "settings": "Settings"
+    }
+  },
   "nav": {
     "settings": "Settings",
     "environments": "Environments",

@@ -37,6 +37,7 @@ import { useConnectOnboardingNavigation } from "./features/cloud/connectOnboardi
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
+import { MobileTabBar } from "./features/layout/MobileTabBar";
 import {
   HardwareKeyboardCommandOverlay,
   HardwareKeyboardCommandProvider,
@@ -563,19 +564,34 @@ function RootStackLayout(props: {
   const path = getPathFromState(props.state, navigationPathConfig);
   const pathname = path.startsWith("/") ? path : `/${path}`;
   const workspaceLocation = workspaceLocationFromState(props.state);
+  const rootRouteName = props.state.routes[props.state.index]?.name;
+  const mobileWorkspaceRoute =
+    rootRouteName === "Home" || rootRouteName === "Thread" || rootRouteName === "ThreadFiles";
+  const activeThreadMatch = workspaceLocation.pathname.match(/^\/threads\/([^/]+)\/([^/]+)/);
+  const activeThread = activeThreadMatch
+    ? { environmentId: activeThreadMatch[1]!, threadId: activeThreadMatch[2]! }
+    : null;
 
   return (
     <HardwareKeyboardCommandProvider pathname={pathname}>
       <ThreadOutboxDrainWorker />
       <ShowcaseCaptureCoordinator pathname={pathname} />
       <ExistingThreadSettingsRouteProvider>
-        <AdaptiveWorkspaceLayout
-          pathname={workspaceLocation.pathname}
-          workspaceRouteKey={workspaceLocation.routeKey}
-        >
-          {props.children}
-          <HardwareKeyboardCommandOverlay />
-        </AdaptiveWorkspaceLayout>
+        <View className="flex-1">
+          <AdaptiveWorkspaceLayout
+            pathname={workspaceLocation.pathname}
+            workspaceRouteKey={workspaceLocation.routeKey}
+          >
+            {props.children}
+            <HardwareKeyboardCommandOverlay />
+          </AdaptiveWorkspaceLayout>
+          {Platform.OS !== "web" && mobileWorkspaceRoute ? (
+            <MobileTabBar
+              active={rootRouteName === "ThreadFiles" ? "files" : "chats"}
+              thread={activeThread}
+            />
+          ) : null}
+        </View>
       </ExistingThreadSettingsRouteProvider>
     </HardwareKeyboardCommandProvider>
   );
