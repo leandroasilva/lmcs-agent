@@ -51,6 +51,7 @@ function WorkflowRunsForProject({
     reportFailure: false,
   });
   const [startingWorkflowId, setStartingWorkflowId] = useState<string | null>(null);
+  const [runFilter, setRunFilter] = useState<"all" | "active" | "finished">("all");
   const [runs, setRuns] = useState<AgentWorkflowRunSummary[]>([]);
   const [cursor, setCursor] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -191,6 +192,13 @@ function WorkflowRunsForProject({
   }, [runEvent]);
 
   const hasActiveRuns = runs.some((run) => run.status === "queued" || run.status === "running");
+  const visibleRuns = runs.filter((run) =>
+    runFilter === "all"
+      ? true
+      : runFilter === "active"
+        ? run.status === "queued" || run.status === "running"
+        : run.status !== "queued" && run.status !== "running",
+  );
   useEffect(() => {
     if (!hasActiveRuns) return;
     const timer = window.setTimeout(() => void loadPage(cursor, false), 5_000);
@@ -222,6 +230,21 @@ function WorkflowRunsForProject({
           {startError}
         </p>
       ) : null}
+      {runs.length > 0 ? (
+        <div role="group" aria-label={t("agents.filterRuns")} className="flex gap-1">
+          {(["all", "active", "finished"] as const).map((filter) => (
+            <Button
+              key={filter}
+              size="xs"
+              variant={runFilter === filter ? "secondary" : "ghost"}
+              aria-pressed={runFilter === filter}
+              onClick={() => setRunFilter(filter)}
+            >
+              {t(`agents.runFilter.${filter}`)}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       {loading && runs.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("agents.runsLoading")}</p>
       ) : error && runs.length === 0 ? (
@@ -233,10 +256,12 @@ function WorkflowRunsForProject({
             {t("agents.retryRuns")}
           </Button>
         </div>
-      ) : runs.length === 0 ? (
+      ) : visibleRuns.length === 0 ? (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">
-            {t(hasMore ? "agents.projectRunsPageEmpty" : "agents.projectRunsEmpty")}
+            {runs.length > 0
+              ? t("agents.projectRunsFilterEmpty")
+              : t(hasMore ? "agents.projectRunsPageEmpty" : "agents.projectRunsEmpty")}
           </p>
           {hasMore ? (
             <Button
@@ -252,7 +277,7 @@ function WorkflowRunsForProject({
       ) : (
         <>
           <ol className="space-y-2">
-            {runs.map((run) => (
+            {visibleRuns.map((run) => (
               <li key={run.id} className="rounded-lg border border-border p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">

@@ -109,6 +109,7 @@ export function SettingsAgentsRouteScreen() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [section, setSection] = useState<"agents" | "workflows" | "runs">("agents");
+  const [runFilter, setRunFilter] = useState<"all" | "active" | "finished">("all");
   const [editingWorkflowId, setEditingWorkflowId] = useState<string | null>(null);
   const [workflowDraft, setWorkflowDraft] = useState<WorkflowDraft>({
     name: "",
@@ -1038,6 +1039,31 @@ export function SettingsAgentsRouteScreen() {
                       </Text>
                     </Pressable>
                   </View>
+                  <View className="flex-row flex-wrap gap-2">
+                    {(["all", "active", "finished"] as const).map((filter) => (
+                      <Pressable
+                        key={filter}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: runFilter === filter }}
+                        onPress={() => setRunFilter(filter)}
+                        className={
+                          runFilter === filter
+                            ? "rounded-full bg-accent px-4 py-2"
+                            : "rounded-full bg-card px-4 py-2"
+                        }
+                      >
+                        <Text
+                          className={
+                            runFilter === filter
+                              ? "text-sm text-accent-foreground"
+                              : "text-sm text-foreground"
+                          }
+                        >
+                          {t(`settings.agents.runFilter.${filter}`)}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
                   {runsError && Object.keys(runsByProject).length > 0 ? (
                     <View className="flex-row flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
                       <Text className="flex-1 text-sm text-danger">
@@ -1084,6 +1110,13 @@ export function SettingsAgentsRouteScreen() {
                       const projectRuns =
                         runsByProject[workflowRunProjectKey(project.environmentId, project.id)] ??
                         [];
+                      const visibleProjectRuns = projectRuns.filter((run) =>
+                        runFilter === "all"
+                          ? true
+                          : runFilter === "active"
+                            ? run.status === "queued" || run.status === "running"
+                            : run.status !== "queued" && run.status !== "running",
+                      );
                       const projectKey = workflowRunProjectKey(project.environmentId, project.id);
                       const runnableWorkflows = activeWorkflows.filter(
                         (workflow) => workflow.enabled !== false,
@@ -1125,8 +1158,12 @@ export function SettingsAgentsRouteScreen() {
                             <Text className="p-4 text-sm text-foreground-muted">
                               {t("settings.agents.projectRunsEmpty")}
                             </Text>
+                          ) : visibleProjectRuns.length === 0 ? (
+                            <Text className="p-4 text-sm text-foreground-muted">
+                              {t("settings.agents.projectRunsFilterEmpty")}
+                            </Text>
                           ) : (
-                            projectRuns.map((run) => (
+                            visibleProjectRuns.map((run) => (
                               <View key={run.id} className="gap-2 border-b border-border px-4 py-3">
                                 <View className="flex-row items-start justify-between gap-3">
                                   <View className="min-w-0 flex-1">
