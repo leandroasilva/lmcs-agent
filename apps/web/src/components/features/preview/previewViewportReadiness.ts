@@ -17,10 +17,12 @@ export function isPreviewViewportReady(input: {
     return false;
   }
 
-  const expectedViewport =
-    setting._tag === "fill" ? declaredViewport : { width: setting.width, height: setting.height };
+  const isCompositeOrPanelFill = setting._tag === "fill" || setting._tag === "dual";
+  const expectedViewport = isCompositeOrPanelFill
+    ? declaredViewport
+    : { width: setting.width, height: setting.height };
   if (
-    setting._tag !== "fill" &&
+    !isCompositeOrPanelFill &&
     (declaredViewport.width !== expectedViewport.width ||
       declaredViewport.height !== expectedViewport.height)
   ) {

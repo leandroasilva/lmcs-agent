@@ -150,8 +150,8 @@ function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatc
     terminalOpen: false,
     previewFocus: false,
     previewOpen: false,
-    isWeb: !isElectron,
-    isDesktop: isElectron,
+    isWeb: !isElectron(),
+    isDesktop: isElectron(),
     editableFocus: false,
     ...options?.context,
   };

@@ -76,6 +76,7 @@ import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsCl
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
+import { SettingsAgentsRouteScreen } from "./features/settings/SettingsAgentsRouteScreen";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import {
   SettingsEnvironmentAgentBehaviorRouteScreen,
@@ -224,6 +225,11 @@ const SettingsContentStack = createNativeStackNavigator({
       options: {
         title: translateDynamic("nav.agentBehavior", "Agent behavior"),
       },
+    }),
+    SettingsAgents: createNativeStackScreen({
+      screen: SettingsAgentsRouteScreen,
+      linking: "agents",
+      options: { title: translateDynamic("settings.index.agents", "Agents") },
     }),
     SettingsEnvironmentMaintenance: createNativeStackScreen({
       screen: SettingsEnvironmentMaintenanceRouteScreen,
@@ -568,7 +574,8 @@ function RootStackLayout(props: {
   const mobileWorkspaceRoute =
     workspaceLocation.routeName === "Home" ||
     workspaceLocation.routeName === "Thread" ||
-    workspaceLocation.routeName === "ThreadFiles";
+    workspaceLocation.routeName === "ThreadFiles" ||
+    workspaceLocation.routeName === "Agents";
   const activeThreadMatch = workspaceLocation.pathname.match(/^\/threads\/([^/]+)\/([^/]+)/);
   const activeThread = activeThreadMatch
     ? { environmentId: activeThreadMatch[1]!, threadId: activeThreadMatch[2]! }
@@ -586,7 +593,13 @@ function RootStackLayout(props: {
             footer={
               Platform.OS !== "web" && mobileWorkspaceRoute ? (
                 <MobileTabBar
-                  active={workspaceLocation.routeName === "ThreadFiles" ? "files" : "chats"}
+                  active={
+                    workspaceLocation.routeName === "ThreadFiles"
+                      ? "files"
+                      : workspaceLocation.routeName === "Agents"
+                        ? "agents"
+                        : "chats"
+                  }
                   thread={activeThread}
                 />
               ) : null
@@ -659,6 +672,14 @@ const RootStackConfig = createNativeStackNavigator({
         headerBackVisible: false,
         ...getCompactBrandHeaderOptions(),
       },
+    }),
+    Agents: createNativeStackScreen({
+      screen: SettingsAgentsRouteScreen,
+      linking: "agents",
+      layout: ({ children }) => (
+        <SettingsEnvironmentFilterProvider>{children}</SettingsEnvironmentFilterProvider>
+      ),
+      options: { headerShown: false },
     }),
     Thread: createNativeStackScreen({
       screen: ThreadRouteScreen,

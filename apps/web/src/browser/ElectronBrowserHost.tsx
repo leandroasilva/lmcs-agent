@@ -79,7 +79,7 @@ export function ElectronBrowserHost() {
     });
   }, []);
 
-  if (!isElectron) return null;
+  if (!isElectron()) return null;
   return (
     <div className="contents" data-electron-browser-host>
       {sessions.map(({ threadRef, snapshot, runtimeTabId, pictureInPicture, zoomFactor }) => {

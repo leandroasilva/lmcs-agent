@@ -7,7 +7,7 @@ import { AppText } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { useAdaptiveWorkspaceLayout } from "./AdaptiveWorkspaceLayout";
 
-export type MobileTab = "chats" | "files" | "context" | "settings";
+export type MobileTab = "chats" | "files" | "context" | "agents" | "settings";
 
 export function MobileTabBar(props: {
   readonly active: MobileTab;
@@ -44,6 +44,15 @@ export function MobileTabBar(props: {
       label: t("mobile.tabs.context"),
       icon: "info.circle" as const,
       onPress: toggleMobileContext,
+    },
+    {
+      id: "agents" as const,
+      label: t("mobile.tabs.agents"),
+      icon: { ios: "brain", android: "auto_awesome" } as const,
+      onPress: () => {
+        if (mobileContextOpen) toggleMobileContext();
+        navigation.navigate("Agents");
+      },
     },
     {
       id: "settings" as const,

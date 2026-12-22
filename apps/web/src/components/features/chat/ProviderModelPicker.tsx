@@ -31,7 +31,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * icon, label and the default-highlighted combobox row.
    */
   activeInstanceId: ProviderInstanceId;
-  model: string;
+  model?: string;
   selectedModels?: ReadonlyArray<{
     instanceId: ProviderInstanceId;
     model: string;
@@ -74,19 +74,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   }, [props.activeInstanceId, props.instanceEntries]);
 
   const activeInstanceId = props.activeInstanceId;
+  const activeModel = props.model ?? "";
   const selectedInstanceOptions = props.modelOptionsByInstance.get(activeInstanceId) ?? [];
   // Account-specific catalogs must keep the selected model label while unavailable.
   const selectedModel =
     resolveModelPickerSelectedModel({
       driverKind: activeEntry?.driverKind,
-      model: props.model,
+      model: activeModel,
       options: selectedInstanceOptions,
     }) ?? (activeEntry?.driverKind === "opencode" ? undefined : selectedInstanceOptions[0]);
   const triggerTitle = selectedModel
     ? getTriggerDisplayModelName(selectedModel)
-    : props.model === ""
+    : activeModel === ""
       ? translateDynamic("chat.modelPicker.chooseModel", "Choose model")
-      : props.model || translateDynamic("chat.modelPicker.chooseModel", "Choose model");
+      : activeModel || translateDynamic("chat.modelPicker.chooseModel", "Choose model");
   const triggerLabel = selectedModel
     ? `${getTriggerDisplayModelLabel(selectedModel)}${selectedModel.isUnavailable ? " (Unavailable)" : ""}`
     : triggerTitle;
@@ -294,7 +295,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       >
         <ModelPickerContent
           activeInstanceId={activeInstanceId}
-          model={props.model}
+          model={activeModel}
           {...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {})}
           {...(props.onToggleModel
             ? {

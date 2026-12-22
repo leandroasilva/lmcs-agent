@@ -1,0 +1,1112 @@
+import { useState } from "react";
+import { Alert, Pressable, TextInput, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import { useTranslation } from "react-i18next";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
+import { ProjectId, ProviderInstanceId } from "@lmcstools/core";
+import type {
+  AgentProfile as AgentProfileType,
+  AgentWorkflow,
+  AgentWorkflowStep,
+} from "@lmcstools/core";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { serverEnvironment } from "../../state/server";
+import { useProjects } from "../../state/entities";
+import { AppText as Text } from "../../components/AppText";
+import { ScreenScrollView } from "../../components/ScreenScrollView";
+import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsSection } from "./components/SettingsSection";
+import { SettingsEnvironmentFilterHeader } from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { uuidv4 } from "../../lib/uuid";
+import { resolveMobileSettingsTargets } from "./settings-scoped-server";
+import {
+  MAX_AGENT_CONFIGURATION_IMPORT_BYTES,
+  parseAgentConfigurationImport,
+} from "./agentConfigurationTransfer";
+
+type Draft = {
+  name: string;
+  description: string;
+  instructions: string;
+  providerInstanceId: string;
+  model: string;
+  projectId: string;
+};
+type WorkflowDraft = {
+  name: string;
+  description: string;
+  steps: Array<Pick<AgentWorkflowStep, "id" | "name" | "agentProfileId" | "task">>;
+};
+const emptyDraft: Draft = {
+  name: "",
+  description: "",
+  instructions: "",
+  providerInstanceId: "",
+  model: "",
+  projectId: "",
+};
+
+export function SettingsAgentsRouteScreen() {
+  const { t } = useTranslation();
+  const navigation = useNavigation();
+  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const targets = resolveMobileSettingsTargets(selectedTargets, null);
+  const target = targets.length === 1 ? targets[0] : null;
+  const profiles = target?.settings.agentProfiles ?? [];
+  const defaultProjects = useProjects().filter(
+    (project) => project.environmentId === target?.environment.environmentId,
+  );
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "agent profile update",
+    reportFailure: true,
+  });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [section, setSection] = useState<"agents" | "workflows" | "runs">("agents");
+  const [editingWorkflowId, setEditingWorkflowId] = useState<string | null>(null);
+  const [workflowDraft, setWorkflowDraft] = useState<WorkflowDraft>({
+    name: "",
+    description: "",
+    steps: [],
+  });
+  const [pending, setPending] = useState(false);
+  const [transferPending, setTransferPending] = useState(false);
+  const activeProfiles = profiles.filter((profile) => !profile.archivedAt);
+  const providerOptions = (target?.environment.serverConfig.providers ?? []).filter(
+    (provider) =>
+      provider.enabled &&
+      provider.installed &&
+      provider.auth.status !== "unauthenticated" &&
+      provider.availability !== "unavailable",
+  );
+  const selectedProvider = providerOptions.find(
+    (provider) => provider.instanceId === draft.providerInstanceId,
+  );
+  const profileContextSummary = (profile: AgentProfileType) =>
+    [
+      profile.providerInstanceId
+        ? t("settings.agents.providerSummary", {
+            name:
+              providerOptions.find((provider) => provider.instanceId === profile.providerInstanceId)
+                ?.displayName ?? profile.providerInstanceId,
+          })
+        : null,
+      profile.model ? t("settings.agents.modelSummary", { model: profile.model }) : null,
+      profile.projectId
+        ? t("settings.agents.projectSummary", {
+            name:
+              defaultProjects.find((project) => project.id === profile.projectId)?.title ??
+              profile.projectId,
+          })
+        : null,
+    ]
+      .filter((value): value is string => value !== null)
+      .join(" · ");
+  const profileContextById = new Map(
+    profiles.map((profile) => [profile.id, profileContextSummary(profile)]),
+  );
+  const workflows = target?.settings.agentWorkflows ?? [];
+  const activeWorkflows = workflows.filter((workflow) => !workflow.archivedAt);
+
+  const openProfileChat = (profile: AgentProfileType) => {
+    if (!target) return;
+    const project = profile.projectId
+      ? defaultProjects.find((candidate) => candidate.id === profile.projectId)
+      : defaultProjects[0];
+    if (!project) {
+      Alert.alert(t("settings.agents.startChat"), t("settings.agents.noProject"));
+      return;
+    }
+    navigation.navigate("NewTaskSheet", {
+      screen: "NewTaskDraft",
+      params: {
+        environmentId: project.environmentId,
+        projectId: project.id,
+        agentProviderInstanceId: profile.providerInstanceId,
+        agentModel: profile.model,
+      },
+    });
+  };
+
+  const exportConfiguration = async () => {
+    if (!target || transferPending) return;
+    setTransferPending(true);
+    try {
+      const cacheDirectory = FileSystem.cacheDirectory;
+      if (!cacheDirectory) throw new Error("Cache directory is unavailable");
+      const uri = `${cacheDirectory}lmcs-agent-config.json`;
+      await FileSystem.writeAsStringAsync(
+        uri,
+        JSON.stringify({ version: 1, profiles, workflows }, null, 2),
+        { encoding: FileSystem.EncodingType.UTF8 },
+      );
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/json",
+          dialogTitle: t("settings.agents.export"),
+          UTI: "public.json",
+        });
+      } else {
+        Alert.alert(t("settings.agents.transferTitle"), t("settings.agents.shareUnavailable"));
+      }
+    } catch {
+      Alert.alert(t("settings.agents.transferTitle"), t("settings.agents.exportError"));
+    } finally {
+      setTransferPending(false);
+    }
+  };
+
+  const importConfiguration = async () => {
+    if (!target || transferPending || pending) return;
+    setTransferPending(true);
+    try {
+      const DocumentPicker = await import("expo-document-picker");
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["application/json", "text/json", "public.json"],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled) return;
+      if ((result.assets[0]!.size ?? 0) > MAX_AGENT_CONFIGURATION_IMPORT_BYTES) {
+        throw new Error("Agent configuration import exceeds the size limit");
+      }
+      const contents = await FileSystem.readAsStringAsync(result.assets[0]!.uri);
+      if (new TextEncoder().encode(contents).byteLength > MAX_AGENT_CONFIGURATION_IMPORT_BYTES) {
+        throw new Error("Agent configuration import exceeds the size limit");
+      }
+      const bundle = parseAgentConfigurationImport(
+        JSON.parse(contents) as unknown,
+        {
+          profileIds: new Set(profiles.map((profile) => profile.id)),
+          workflowIds: new Set(workflows.map((workflow) => workflow.id)),
+        },
+        uuidv4,
+        new Set(defaultProjects.map((project) => project.id)),
+      );
+      const update = await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: {
+          patch: {
+            agentProfiles: [...profiles, ...bundle.profiles],
+            agentWorkflows: [...workflows, ...bundle.workflows],
+          },
+        },
+      });
+      if (update._tag === "Success") {
+        setSection("agents");
+      }
+    } catch {
+      Alert.alert(t("settings.agents.transferTitle"), t("settings.agents.importError"));
+    } finally {
+      setTransferPending(false);
+    }
+  };
+
+  const saveWorkflows = async (next: AgentWorkflow[]) => {
+    if (!target || pending) return false;
+    setPending(true);
+    try {
+      const result = await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: { patch: { agentWorkflows: next } },
+      });
+      return result._tag === "Success";
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const duplicateWorkflow = async (workflow: AgentWorkflow) => {
+    const { archivedAt: _archivedAt, ...source } = workflow;
+    const copy: AgentWorkflow = {
+      ...source,
+      id: uuidv4(),
+      name: `${workflow.name} (${t("settings.agents.copy")})`.slice(0, 120),
+      enabled: true,
+      steps: workflow.steps.map((step) => ({ ...step, id: uuidv4() })),
+    };
+    const saved = await saveWorkflows([...workflows, copy]);
+    if (saved) editWorkflow(copy);
+  };
+
+  const editWorkflow = (workflow: AgentWorkflow) => {
+    setEditingWorkflowId(workflow.id);
+    setWorkflowDraft({
+      name: workflow.name,
+      description: workflow.description,
+      steps: workflow.steps.map((step) => ({ ...step })),
+    });
+  };
+
+  const saveWorkflow = async () => {
+    if (
+      !target ||
+      !workflowDraft.name.trim() ||
+      workflowDraft.steps.length === 0 ||
+      workflowDraft.steps.some(
+        (step) =>
+          !step.task.trim() || !profiles.some((profile) => profile.id === step.agentProfileId),
+      ) ||
+      pending
+    )
+      return;
+    const existing = workflows.find((workflow) => workflow.id === editingWorkflowId);
+    const next: AgentWorkflow = {
+      id: existing?.id ?? uuidv4(),
+      name: workflowDraft.name.trim(),
+      description: workflowDraft.description.trim(),
+      trigger: "manual",
+      enabled: existing?.enabled ?? true,
+      steps: workflowDraft.steps.map((step, index) => ({
+        id: step.id || uuidv4(),
+        name: step.name.trim() || `${t("settings.agents.step")} ${index + 1}`,
+        agentProfileId: step.agentProfileId,
+        task: step.task.trim(),
+      })),
+      ...(existing?.archivedAt ? { archivedAt: existing.archivedAt } : {}),
+    };
+    const saved = await saveWorkflows(
+      existing
+        ? workflows.map((workflow) => (workflow.id === existing.id ? next : workflow))
+        : [...workflows, next],
+    );
+    if (saved) {
+      setEditingWorkflowId(null);
+      setWorkflowDraft({
+        name: "",
+        description: "",
+        steps: [],
+      });
+    }
+  };
+
+  const edit = (profile: AgentProfileType) => {
+    setEditingId(profile.id);
+    setDraft({
+      name: profile.name,
+      description: profile.description,
+      instructions: profile.instructions,
+      providerInstanceId: profile.providerInstanceId ?? "",
+      model: profile.model ?? "",
+      projectId: profile.projectId ?? "",
+    });
+  };
+
+  const save = async () => {
+    if (!target || !draft.name.trim() || !draft.instructions.trim() || pending) return;
+    const existing = editingId ? profiles.find((profile) => profile.id === editingId) : undefined;
+    const {
+      model: _model,
+      providerInstanceId: _providerInstanceId,
+      projectId: _projectId,
+      ...withoutProviderSelection
+    } = existing ?? {};
+    const profile: AgentProfileType = {
+      ...withoutProviderSelection,
+      id: editingId ?? uuidv4(),
+      name: draft.name.trim(),
+      description: draft.description.trim(),
+      instructions: draft.instructions.trim(),
+      ...(draft.providerInstanceId
+        ? { providerInstanceId: ProviderInstanceId.make(draft.providerInstanceId) }
+        : {}),
+      ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
+      ...(draft.projectId ? { projectId: ProjectId.make(draft.projectId) } : {}),
+    };
+    const next = editingId
+      ? profiles.map((entry) => (entry.id === editingId ? profile : entry))
+      : [...profiles, profile];
+    setPending(true);
+    try {
+      const result = await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: { patch: { agentProfiles: next } },
+      });
+      if (result._tag === "Success") {
+        setDraft(emptyDraft);
+        setEditingId(null);
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const updateProfile = async (profile: AgentProfileType) => {
+    if (!target || pending) return;
+    setPending(true);
+    try {
+      await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: {
+          patch: {
+            agentProfiles: profiles.map((entry) => (entry.id === profile.id ? profile : entry)),
+          },
+        },
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const removeProfile = async (profileId: string) => {
+    if (!target || pending) return;
+    const referencingWorkflows = workflows.filter((workflow) =>
+      workflow.steps.some((step) => step.agentProfileId === profileId),
+    );
+    if (referencingWorkflows.length > 0) {
+      Alert.alert(
+        t("settings.agents.profileInUseTitle"),
+        t("settings.agents.profileInUseDetail", {
+          workflows: referencingWorkflows.map((workflow) => workflow.name).join(" · "),
+        }),
+      );
+      return;
+    }
+    setPending(true);
+    try {
+      await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: { patch: { agentProfiles: profiles.filter((profile) => profile.id !== profileId) } },
+      });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const duplicateProfile = async (profile: AgentProfileType) => {
+    if (!target || pending) return;
+    const { archivedAt: _archivedAt, ...copySource } = profile;
+    const copy: AgentProfileType = {
+      ...copySource,
+      id: uuidv4(),
+      name: `${profile.name} (${t("settings.agents.copy")})`.slice(0, 120),
+    };
+    setPending(true);
+    try {
+      const result = await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: { patch: { agentProfiles: [...profiles, copy] } },
+      });
+      if (result._tag === "Success") edit(copy);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <>
+      <SettingsEnvironmentFilterHeader />
+      <SettingsScreen title={t("settings.index.agents")}>
+        <ScreenScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+          className="flex-1"
+          contentContainerClassName="gap-5 px-5 pt-4"
+        >
+          {!target ? (
+            <Text className="text-base text-foreground-muted">
+              {t("settings.agents.chooseOneEnvironment")}
+            </Text>
+          ) : (
+            <>
+              <Text className="text-sm text-foreground-muted">
+                {t("settings.agents.description")}
+              </Text>
+              <View className="flex-row gap-2">
+                {(["agents", "workflows", "runs"] as const).map((item) => (
+                  <Pressable
+                    key={item}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: section === item }}
+                    onPress={() => setSection(item)}
+                    className={`rounded-full px-4 py-2 ${section === item ? "bg-accent" : "bg-card"}`}
+                  >
+                    <Text className="text-sm text-foreground">
+                      {t(
+                        item === "agents"
+                          ? "settings.agents.profiles"
+                          : item === "workflows"
+                            ? "settings.agents.workflows"
+                            : "settings.agents.runs",
+                      )}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View className="flex-row gap-3">
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={transferPending}
+                  onPress={() => void exportConfiguration()}
+                  className="rounded-full bg-card px-4 py-2"
+                >
+                  <Text className="text-sm text-foreground">{t("settings.agents.export")}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={transferPending || pending}
+                  onPress={() => void importConfiguration()}
+                  className="rounded-full bg-card px-4 py-2"
+                >
+                  <Text className="text-sm text-foreground">{t("settings.agents.import")}</Text>
+                </Pressable>
+              </View>
+              {section === "runs" ? (
+                <SettingsSection title={t("settings.agents.runs")}>
+                  <Text className="p-4 text-sm text-foreground-muted">
+                    {t("settings.agents.runsUnavailable")}
+                  </Text>
+                </SettingsSection>
+              ) : section === "workflows" ? (
+                <>
+                  <View className="rounded-xl border border-border bg-card p-4">
+                    <Text className="text-sm text-foreground-muted">
+                      {t("settings.agents.workflowExecutionUnavailable")}
+                    </Text>
+                  </View>
+                  <SettingsSection title={t("settings.agents.workflows")}>
+                    {activeWorkflows.length === 0 ? (
+                      <Text className="p-4 text-sm text-foreground-muted">
+                        {t("settings.agents.noWorkflows")}
+                      </Text>
+                    ) : (
+                      activeWorkflows.map((workflow) => (
+                        <View key={workflow.id} className="gap-2 border-b border-border px-4 py-3">
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => editWorkflow(workflow)}
+                          >
+                            <Text className="font-t3-medium text-base text-foreground">
+                              {workflow.name}
+                            </Text>
+                            <Text className="mt-1 text-sm text-foreground-muted">
+                              {t("settings.agents.workflowSummary", {
+                                count: workflow.steps.length,
+                              })}
+                            </Text>
+                          </Pressable>
+                          <View className="flex-row gap-4">
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={pending}
+                              onPress={() => void duplicateWorkflow(workflow)}
+                            >
+                              <Text className="text-sm text-foreground-muted">
+                                {t("settings.agents.duplicate")}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={pending}
+                              onPress={() =>
+                                void saveWorkflows(
+                                  workflows.map((item) =>
+                                    item.id === workflow.id
+                                      ? { ...item, archivedAt: new Date().toISOString() }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            >
+                              <Text className="text-sm text-foreground-muted">
+                                {t("settings.agents.archive")}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={pending}
+                              onPress={() =>
+                                void saveWorkflows(
+                                  workflows.filter((item) => item.id !== workflow.id),
+                                )
+                              }
+                            >
+                              <Text className="text-sm text-danger">
+                                {t("settings.agents.delete")}
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      ))
+                    )}
+                  </SettingsSection>
+                  {workflows.some((workflow) => workflow.archivedAt) ? (
+                    <SettingsSection title={t("settings.agents.archived")}>
+                      {workflows
+                        .filter((workflow) => workflow.archivedAt)
+                        .map((workflow) => {
+                          const { archivedAt: _archivedAt, ...restored } = workflow;
+                          return (
+                            <View
+                              key={workflow.id}
+                              className="flex-row items-center justify-between gap-4 border-b border-border px-4 py-3"
+                            >
+                              <Pressable
+                                accessibilityRole="button"
+                                disabled={pending}
+                                onPress={() => editWorkflow(workflow)}
+                                className="flex-1"
+                              >
+                                <Text className="text-base text-foreground">{workflow.name}</Text>
+                              </Pressable>
+                              <Pressable
+                                accessibilityRole="button"
+                                disabled={pending}
+                                onPress={() =>
+                                  void saveWorkflows(
+                                    workflows.map((item) =>
+                                      item.id === workflow.id ? restored : item,
+                                    ),
+                                  )
+                                }
+                              >
+                                <Text className="text-sm text-foreground-muted">
+                                  {t("settings.agents.restore")}
+                                </Text>
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                    </SettingsSection>
+                  ) : null}
+                  <SettingsSection
+                    title={t(
+                      editingWorkflowId
+                        ? "settings.agents.editWorkflow"
+                        : "settings.agents.createWorkflow",
+                    )}
+                  >
+                    {activeProfiles.length === 0 && !editingWorkflowId ? (
+                      <Text className="p-4 text-sm text-foreground-muted">
+                        {t("settings.agents.needProfile")}
+                      </Text>
+                    ) : (
+                      <>
+                        <Field
+                          label={t("settings.agents.name")}
+                          value={workflowDraft.name}
+                          onChangeText={(name) => setWorkflowDraft({ ...workflowDraft, name })}
+                        />
+                        <Field
+                          label={t("settings.agents.descriptionLabel")}
+                          value={workflowDraft.description}
+                          onChangeText={(description) =>
+                            setWorkflowDraft({ ...workflowDraft, description })
+                          }
+                        />
+                        {workflowDraft.steps.map((step, index) => (
+                          <View key={step.id} className="gap-2 border-t border-border py-3">
+                            <View className="flex-row items-center gap-3 px-4">
+                              <Text className="font-t3-medium text-foreground">
+                                {t("settings.agents.step")} {index + 1}
+                              </Text>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={t("settings.agents.moveStepUp")}
+                                disabled={index === 0}
+                                onPress={() => {
+                                  const steps = [...workflowDraft.steps];
+                                  [steps[index - 1], steps[index]] = [
+                                    steps[index]!,
+                                    steps[index - 1]!,
+                                  ];
+                                  setWorkflowDraft({ ...workflowDraft, steps });
+                                }}
+                              >
+                                <Text className="text-sm text-foreground-muted">↑</Text>
+                              </Pressable>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={t("settings.agents.moveStepDown")}
+                                disabled={index === workflowDraft.steps.length - 1}
+                                onPress={() => {
+                                  const steps = [...workflowDraft.steps];
+                                  [steps[index], steps[index + 1]] = [
+                                    steps[index + 1]!,
+                                    steps[index]!,
+                                  ];
+                                  setWorkflowDraft({ ...workflowDraft, steps });
+                                }}
+                              >
+                                <Text className="text-sm text-foreground-muted">↓</Text>
+                              </Pressable>
+                              {workflowDraft.steps.length > 1 ? (
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t("settings.agents.removeStep")}
+                                  onPress={() =>
+                                    setWorkflowDraft({
+                                      ...workflowDraft,
+                                      steps: workflowDraft.steps.filter(
+                                        (item) => item.id !== step.id,
+                                      ),
+                                    })
+                                  }
+                                >
+                                  <Text className="text-sm text-danger">
+                                    {t("settings.agents.removeStep")}
+                                  </Text>
+                                </Pressable>
+                              ) : null}
+                            </View>
+                            {!profiles.some((profile) => profile.id === step.agentProfileId) ? (
+                              <Text className="px-4 text-xs text-danger">
+                                {t("settings.agents.repairAgentReference")}
+                              </Text>
+                            ) : null}
+                            <Field
+                              label={t("settings.agents.stepName")}
+                              value={step.name}
+                              onChangeText={(name) =>
+                                setWorkflowDraft({
+                                  ...workflowDraft,
+                                  steps: workflowDraft.steps.map((item) =>
+                                    item.id === step.id ? { ...item, name } : item,
+                                  ),
+                                })
+                              }
+                            />
+                            <Text className="px-4 pt-2 text-sm text-foreground-muted">
+                              {t("settings.agents.workflowAgent")}
+                            </Text>
+                            <View className="flex-row flex-wrap gap-2 px-4">
+                              {!profiles.some((profile) => profile.id === step.agentProfileId) ? (
+                                <Text className="rounded-full border border-danger px-3 py-2 text-sm text-danger">
+                                  {t("settings.agents.unavailableAgent")}
+                                </Text>
+                              ) : null}
+                              {profiles
+                                .filter(
+                                  (profile) =>
+                                    Boolean(profile.archivedAt) &&
+                                    profile.id === step.agentProfileId,
+                                )
+                                .map((profile) => (
+                                  <Pressable
+                                    key={profile.id}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected: true }}
+                                    className="rounded-full border border-warning px-3 py-2"
+                                  >
+                                    <Text className="text-sm text-warning">
+                                      {profile.name} · {t("settings.agents.archivedLabel")}
+                                    </Text>
+                                  </Pressable>
+                                ))}
+                              {activeProfiles.map((profile) => (
+                                <Pressable
+                                  key={profile.id}
+                                  accessibilityRole="button"
+                                  accessibilityState={{
+                                    selected: step.agentProfileId === profile.id,
+                                  }}
+                                  onPress={() =>
+                                    setWorkflowDraft({
+                                      ...workflowDraft,
+                                      steps: workflowDraft.steps.map((item) =>
+                                        item.id === step.id
+                                          ? { ...item, agentProfileId: profile.id }
+                                          : item,
+                                      ),
+                                    })
+                                  }
+                                  className={`rounded-full px-3 py-2 ${step.agentProfileId === profile.id ? "bg-accent" : "bg-card"}`}
+                                >
+                                  <Text className="text-sm text-foreground">{profile.name}</Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                            <Field
+                              label={t("settings.agents.workflowTask")}
+                              value={step.task}
+                              multiline
+                              onChangeText={(task) =>
+                                setWorkflowDraft({
+                                  ...workflowDraft,
+                                  steps: workflowDraft.steps.map((item) =>
+                                    item.id === step.id ? { ...item, task } : item,
+                                  ),
+                                })
+                              }
+                            />
+                          </View>
+                        ))}
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={workflowDraft.steps.length >= 20 || activeProfiles.length === 0}
+                          onPress={() => {
+                            const firstActiveProfile = activeProfiles[0];
+                            if (!firstActiveProfile) return;
+                            setWorkflowDraft({
+                              ...workflowDraft,
+                              steps: [
+                                ...workflowDraft.steps,
+                                {
+                                  id: uuidv4(),
+                                  name: `${t("settings.agents.step")} ${workflowDraft.steps.length + 1}`,
+                                  agentProfileId: firstActiveProfile.id,
+                                  task: "",
+                                },
+                              ],
+                            });
+                          }}
+                          className="mx-4 self-start rounded-full bg-card px-4 py-2"
+                        >
+                          <Text className="text-sm text-foreground">
+                            {t("settings.agents.addStep")}
+                          </Text>
+                        </Pressable>
+                        {activeProfiles.length === 0 ? (
+                          <Text className="px-4 text-xs text-foreground-muted">
+                            {t("settings.agents.needActiveProfileForStep")}
+                          </Text>
+                        ) : null}
+                        <View className="flex-row gap-3 px-4 pb-4">
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={
+                              pending ||
+                              !workflowDraft.name.trim() ||
+                              workflowDraft.steps.length === 0 ||
+                              workflowDraft.steps.some(
+                                (step) =>
+                                  !step.task.trim() ||
+                                  !profiles.some((profile) => profile.id === step.agentProfileId),
+                              )
+                            }
+                            onPress={() => void saveWorkflow()}
+                            className="rounded-full bg-accent px-5 py-3"
+                          >
+                            <Text className="font-t3-medium text-accent-foreground">
+                              {t(
+                                editingWorkflowId
+                                  ? "settings.agents.save"
+                                  : "settings.agents.create",
+                              )}
+                            </Text>
+                          </Pressable>
+                          {editingWorkflowId ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => {
+                                setEditingWorkflowId(null);
+                                setWorkflowDraft({
+                                  name: "",
+                                  description: "",
+                                  steps: [],
+                                });
+                              }}
+                              className="rounded-full px-4 py-3"
+                            >
+                              <Text className="text-foreground-muted">{t("common.cancel")}</Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      </>
+                    )}
+                  </SettingsSection>
+                </>
+              ) : (
+                <>
+                  <SettingsSection title={t("settings.agents.profiles")}>
+                    {activeProfiles.length === 0 ? (
+                      <Text className="p-4 text-sm text-foreground-muted">
+                        {t("settings.agents.empty")}
+                      </Text>
+                    ) : (
+                      activeProfiles.map((profile) => (
+                        <View key={profile.id} className="gap-2 border-b border-border px-4 py-3">
+                          <Pressable accessibilityRole="button" onPress={() => edit(profile)}>
+                            <Text className="font-t3-medium text-base text-foreground">
+                              {profile.name}
+                            </Text>
+                            {profile.description ? (
+                              <Text className="mt-1 text-sm text-foreground-muted">
+                                {profile.description}
+                              </Text>
+                            ) : null}
+                            {profileContextById.get(profile.id) ? (
+                              <Text className="mt-1 text-xs text-foreground-muted">
+                                {profileContextById.get(profile.id)}
+                              </Text>
+                            ) : null}
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={t("settings.agents.startChatFor", {
+                              name: profile.name,
+                            })}
+                            onPress={() => openProfileChat(profile)}
+                            className="self-start rounded-full bg-accent px-4 py-2"
+                          >
+                            <Text className="text-sm text-accent-foreground">
+                              {t("settings.agents.startChat")}
+                            </Text>
+                          </Pressable>
+                          <View className="flex-row gap-4">
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={pending}
+                              onPress={() => void duplicateProfile(profile)}
+                            >
+                              <Text className="text-sm text-foreground-muted">
+                                {t("settings.agents.duplicate")}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={pending}
+                              onPress={() =>
+                                void updateProfile({
+                                  ...profile,
+                                  archivedAt: new Date().toISOString(),
+                                })
+                              }
+                            >
+                              <Text className="text-sm text-foreground-muted">
+                                {t("settings.agents.archive")}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={pending}
+                              onPress={() => void removeProfile(profile.id)}
+                            >
+                              <Text className="text-sm text-danger">
+                                {t("settings.agents.delete")}
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      ))
+                    )}
+                  </SettingsSection>
+                </>
+              )}
+              {profiles.some((profile) => profile.archivedAt) ? (
+                <SettingsSection title={t("settings.agents.archived")}>
+                  {profiles
+                    .filter((profile) => profile.archivedAt)
+                    .map((profile) => {
+                      const { archivedAt: _archivedAt, ...restored } = profile;
+                      return (
+                        <View
+                          key={profile.id}
+                          className="flex-row items-center justify-between gap-4 border-b border-border px-4 py-3"
+                        >
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={pending}
+                            onPress={() => edit(profile)}
+                            className="flex-1"
+                          >
+                            <Text className="text-base text-foreground">{profile.name}</Text>
+                            {profileContextById.get(profile.id) ? (
+                              <Text className="mt-1 text-xs text-foreground-muted">
+                                {profileContextById.get(profile.id)}
+                              </Text>
+                            ) : null}
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={pending}
+                            onPress={() => void updateProfile(restored)}
+                          >
+                            <Text className="text-sm text-foreground-muted">
+                              {t("settings.agents.restore")}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                </SettingsSection>
+              ) : null}
+              <SettingsSection
+                title={t(editingId ? "settings.agents.edit" : "settings.agents.create")}
+              >
+                <Field
+                  label={t("settings.agents.name")}
+                  value={draft.name}
+                  onChangeText={(name) => setDraft({ ...draft, name })}
+                />
+                <Field
+                  label={t("settings.agents.descriptionLabel")}
+                  value={draft.description}
+                  onChangeText={(description) => setDraft({ ...draft, description })}
+                />
+                <Text className="px-4 pt-2 text-sm text-foreground-muted">
+                  {t("settings.agents.defaultProject")}
+                </Text>
+                {defaultProjects.length > 0 ? (
+                  <View className="flex-row flex-wrap gap-2 px-4">
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: !draft.projectId }}
+                      onPress={() => setDraft({ ...draft, projectId: "" })}
+                      className={`rounded-full px-3 py-2 ${!draft.projectId ? "bg-accent" : "bg-card"}`}
+                    >
+                      <Text className="text-sm text-foreground">
+                        {t("settings.agents.noDefaultProject")}
+                      </Text>
+                    </Pressable>
+                    {defaultProjects.map((project) => (
+                      <Pressable
+                        key={project.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: draft.projectId === project.id }}
+                        onPress={() => setDraft({ ...draft, projectId: project.id })}
+                        className={`rounded-full px-3 py-2 ${draft.projectId === project.id ? "bg-accent" : "bg-card"}`}
+                      >
+                        <Text className="text-sm text-foreground">{project.title}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : (
+                  <Text className="px-4 text-xs text-foreground-muted">
+                    {t("settings.agents.noProjectAvailable")}
+                  </Text>
+                )}
+                <Field
+                  label={t("settings.agents.instructions")}
+                  value={draft.instructions}
+                  multiline
+                  onChangeText={(instructions) => setDraft({ ...draft, instructions })}
+                />
+                <Text className="px-4 text-xs text-foreground-muted">
+                  {t("settings.agents.instructionsNotApplied")}
+                </Text>
+                {providerOptions.length > 0 ? (
+                  <>
+                    <Text className="px-4 pt-2 text-sm text-foreground-muted">
+                      {t("settings.agents.provider")}
+                    </Text>
+                    <View className="flex-row flex-wrap gap-2 px-4">
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: !draft.providerInstanceId }}
+                        onPress={() => setDraft({ ...draft, providerInstanceId: "", model: "" })}
+                        className={`rounded-full px-3 py-2 ${!draft.providerInstanceId ? "bg-accent" : "bg-card"}`}
+                      >
+                        <Text className="text-sm text-foreground">
+                          {t("settings.agents.defaultProvider")}
+                        </Text>
+                      </Pressable>
+                      {providerOptions.map((provider) => (
+                        <Pressable
+                          key={provider.instanceId}
+                          accessibilityRole="button"
+                          accessibilityState={{
+                            selected: draft.providerInstanceId === provider.instanceId,
+                          }}
+                          onPress={() =>
+                            setDraft({
+                              ...draft,
+                              providerInstanceId: provider.instanceId,
+                              model: provider.models.some((model) => model.slug === draft.model)
+                                ? draft.model
+                                : "",
+                            })
+                          }
+                          className={`rounded-full px-3 py-2 ${draft.providerInstanceId === provider.instanceId ? "bg-accent" : "bg-card"}`}
+                        >
+                          <Text className="text-sm text-foreground">
+                            {provider.displayName ?? provider.instanceId}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </>
+                ) : (
+                  <Field
+                    label={t("settings.agents.providerId")}
+                    value={draft.providerInstanceId}
+                    onChangeText={(providerInstanceId) =>
+                      setDraft({ ...draft, providerInstanceId, model: "" })
+                    }
+                  />
+                )}
+                {selectedProvider && selectedProvider.models.length > 0 ? (
+                  <>
+                    <Text className="px-4 pt-2 text-sm text-foreground-muted">
+                      {t("settings.agents.model")}
+                    </Text>
+                    <View className="flex-row flex-wrap gap-2 px-4">
+                      {selectedProvider.models.map((model) => (
+                        <Pressable
+                          key={model.slug}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: draft.model === model.slug }}
+                          onPress={() => setDraft({ ...draft, model: model.slug })}
+                          className={`rounded-full px-3 py-2 ${draft.model === model.slug ? "bg-accent" : "bg-card"}`}
+                        >
+                          <Text className="text-sm text-foreground">{model.name}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </>
+                ) : (
+                  <Field
+                    label={t("settings.agents.model")}
+                    value={draft.model}
+                    onChangeText={(model) => setDraft({ ...draft, model })}
+                  />
+                )}
+                <View className="flex-row gap-3 px-4 pb-4">
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={pending || !draft.name.trim() || !draft.instructions.trim()}
+                    onPress={() => void save()}
+                    className="rounded-full bg-accent px-5 py-3"
+                  >
+                    <Text className="font-t3-medium text-accent-foreground">
+                      {t(editingId ? "settings.agents.save" : "settings.agents.create")}
+                    </Text>
+                  </Pressable>
+                  {editingId ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setEditingId(null);
+                        setDraft(emptyDraft);
+                      }}
+                      className="rounded-full px-4 py-3"
+                    >
+                      <Text className="text-foreground-muted">{t("common.cancel")}</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </SettingsSection>
+            </>
+          )}
+        </ScreenScrollView>
+      </SettingsScreen>
+    </>
+  );
+}
+
+function Field({
+  label,
+  value,
+  multiline = false,
+  onChangeText,
+}: {
+  label: string;
+  value: string;
+  multiline?: boolean;
+  onChangeText: (value: string) => void;
+}) {
+  return (
+    <View className="gap-2 px-4 py-2">
+      <Text className="text-sm text-foreground-muted">{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChangeText}
+        multiline={multiline}
+        textAlignVertical={multiline ? "top" : "center"}
+        className={`rounded-xl border border-border bg-background px-3 text-base text-foreground ${multiline ? "min-h-28 py-3" : "h-11"}`}
+      />
+    </View>
+  );
+}

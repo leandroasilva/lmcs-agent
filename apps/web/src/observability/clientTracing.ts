@@ -18,7 +18,7 @@ const CLIENT_TRACING_RESOURCE = {
   serviceName: "t3-web",
   attributes: {
     "service.runtime": "t3-web",
-    "service.mode": isElectron ? "electron" : "browser",
+    "service.mode": isElectron() ? "electron" : "browser",
     "service.version": APP_VERSION,
   },
 } as const;

@@ -17,7 +17,7 @@ vi.mock("../../../state/server", () => ({ serverEnvironment: { refreshProviders:
 vi.mock("../../../state/use-atom-command", () => ({
   useAtomCommand: () => state.refreshProviders,
 }));
-vi.mock("../../../env", () => ({ isElectron: false }));
+vi.mock("../../../env", () => ({ isElectron: () => false }));
 vi.mock("../../../hooks/useSettings", () => ({ usePrimarySettings: () => "24h" }));
 vi.mock("../../../state/usage", () => ({
   useUsage: () => ({

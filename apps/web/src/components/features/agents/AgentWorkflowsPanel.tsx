@@ -1,5 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArchiveIcon, ArchiveRestoreIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CopyPlusIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react";
 import type { AgentProfile, AgentWorkflow, AgentWorkflowStep } from "@lmcstools/core";
 import { randomUUID } from "../../../lib/utils";
 import { Button } from "../../ui/button";
@@ -9,8 +18,8 @@ import { Textarea } from "../../ui/textarea";
 
 type WorkflowDraft = Pick<AgentWorkflow, "name" | "description" | "steps">;
 
-function makeStep(agentProfileId: string): AgentWorkflowStep {
-  return { id: randomUUID(), name: "Etapa", agentProfileId, task: "" };
+function makeStep(agentProfileId: string, name: string): AgentWorkflowStep {
+  return { id: randomUUID(), name, agentProfileId, task: "" };
 }
 
 function restoreWorkflow(workflow: AgentWorkflow): AgentWorkflow {
@@ -27,28 +36,23 @@ export function AgentWorkflowsPanel({
   agents: readonly AgentProfile[];
   onChange: (workflows: AgentWorkflow[]) => void;
 }) {
+  const { t } = useTranslation();
   const activeAgents = useMemo(() => agents.filter((agent) => !agent.archivedAt), [agents]);
   const [showArchived, setShowArchived] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<WorkflowDraft>({
     name: "",
     description: "",
-    steps: activeAgents[0] ? [makeStep(activeAgents[0].id)] : [],
+    steps: activeAgents[0] ? [makeStep(activeAgents[0].id, t("agents.step"))] : [],
   });
   const visible = workflows.filter((workflow) => Boolean(workflow.archivedAt) === showArchived);
-
-  useEffect(() => {
-    if (!editingId && draft.steps.length === 0 && activeAgents[0]) {
-      setDraft((current) => ({ ...current, steps: [makeStep(activeAgents[0]!.id)] }));
-    }
-  }, [activeAgents, draft.steps.length, editingId]);
 
   const reset = () => {
     setEditingId(null);
     setDraft({
       name: "",
       description: "",
-      steps: activeAgents[0] ? [makeStep(activeAgents[0].id)] : [],
+      steps: activeAgents[0] ? [makeStep(activeAgents[0].id, t("agents.step"))] : [],
     });
   };
 
@@ -61,11 +65,27 @@ export function AgentWorkflowsPanel({
     });
   };
 
+  const duplicate = (workflow: AgentWorkflow) => {
+    const copy: AgentWorkflow = {
+      id: randomUUID(),
+      name: `${workflow.name} (${t("agents.copy")})`.slice(0, 120),
+      description: workflow.description,
+      trigger: "manual",
+      enabled: true,
+      steps: workflow.steps.map((step) => ({ ...step, id: randomUUID() })),
+    };
+    onChange([...workflows, copy]);
+    setShowArchived(false);
+    edit(copy);
+  };
+
   const save = () => {
     if (
       !draft.name.trim() ||
       draft.steps.length === 0 ||
-      draft.steps.some((step) => !step.task.trim())
+      draft.steps.some(
+        (step) => !step.task.trim() || !agents.some((agent) => agent.id === step.agentProfileId),
+      )
     ) {
       return;
     }
@@ -98,51 +118,71 @@ export function AgentWorkflowsPanel({
     }));
   };
 
+  const moveStep = (index: number, direction: -1 | 1) => {
+    const destination = index + direction;
+    if (destination < 0 || destination >= draft.steps.length) return;
+    const steps = [...draft.steps];
+    [steps[index], steps[destination]] = [steps[destination]!, steps[index]!];
+    setDraft({ ...draft, steps });
+  };
+
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]">
-      <section className="space-y-3" aria-label="Workflows">
-        <div className="flex items-center gap-1" role="group" aria-label="Filtro de workflows">
+      <section className="space-y-3" aria-label={t("agents.workflows")}>
+        <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+          {t("agents.workflowExecutionUnavailable")}
+        </div>
+        <fieldset className="flex items-center gap-1" aria-label={t("agents.workflowFilter")}>
           <Button
             size="sm"
             variant={showArchived ? "ghost" : "secondary"}
             onClick={() => setShowArchived(false)}
           >
-            Ativos
+            {t("agents.active")}
           </Button>
           <Button
             size="sm"
             variant={showArchived ? "secondary" : "ghost"}
             onClick={() => setShowArchived(true)}
           >
-            Arquivados
+            {t("agents.archived")}
           </Button>
-        </div>
+        </fieldset>
         {visible.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">
-            {showArchived
-              ? "Nenhum workflow arquivado."
-              : "Nenhum workflow definido. Crie uma sequência manual de etapas e escolha um agente para cada uma."}
+            {showArchived ? t("agents.archivedWorkflowsEmpty") : t("agents.workflowsEmpty")}
           </div>
         ) : (
           visible.map((workflow) => (
             <article key={workflow.id} className="rounded-lg border border-border p-4">
               <div className="flex items-start justify-between gap-3">
-                <button
-                  className="min-w-0 text-left"
-                  disabled={showArchived}
-                  onClick={() => edit(workflow)}
-                >
+                <button className="min-w-0 text-left" onClick={() => edit(workflow)}>
                   <h2 className="font-medium">{workflow.name}</h2>
                   {workflow.description ? (
                     <p className="mt-1 text-sm text-muted-foreground">{workflow.description}</p>
                   ) : null}
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Manual · {workflow.steps.length} etapas
+                    {t("agents.manual")} · {t("agents.stepCount", { count: workflow.steps.length })}
                   </p>
                 </button>
                 <div className="flex shrink-0">
+                  {!showArchived ? (
+                    <>
+                      <Button
+                        aria-label={t("agents.duplicateNamed", { name: workflow.name })}
+                        size="icon-sm"
+                        variant="ghost"
+                        onClick={() => duplicate(workflow)}
+                      >
+                        <CopyPlusIcon />
+                      </Button>
+                    </>
+                  ) : null}
                   <Button
-                    aria-label={`${showArchived ? "Restaurar" : "Arquivar"} ${workflow.name}`}
+                    aria-label={t(
+                      showArchived ? "agents.restoreWorkflowNamed" : "agents.archiveWorkflowNamed",
+                      { name: workflow.name },
+                    )}
                     size="icon-sm"
                     variant="ghost"
                     onClick={() =>
@@ -160,7 +200,7 @@ export function AgentWorkflowsPanel({
                     {showArchived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
                   </Button>
                   <Button
-                    aria-label={`Excluir ${workflow.name}`}
+                    aria-label={t("agents.deleteWorkflowNamed", { name: workflow.name })}
                     size="icon-sm"
                     variant="ghost"
                     onClick={() => onChange(workflows.filter((item) => item.id !== workflow.id))}
@@ -174,7 +214,7 @@ export function AgentWorkflowsPanel({
                   <li key={step.id}>
                     <span className="font-medium text-foreground">{step.name}</span> ·{" "}
                     {agents.find((agent) => agent.id === step.agentProfileId)?.name ??
-                      "Agente indisponível"}
+                      t("agents.unavailableAgent")}
                   </li>
                 ))}
               </ol>
@@ -191,31 +231,35 @@ export function AgentWorkflowsPanel({
         }}
       >
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-medium">{editingId ? "Editar workflow" : "Novo workflow manual"}</h2>
+          <h2 className="font-medium">
+            {t(editingId ? "agents.editWorkflow" : "agents.newWorkflow")}
+          </h2>
           {editingId ? (
             <Button type="button" size="sm" variant="ghost" onClick={reset}>
-              Cancelar
+              {t("agents.cancel")}
             </Button>
           ) : null}
         </div>
-        {activeAgents.length === 0 ? (
+        {activeAgents.length === 0 && !editingId ? (
           <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">
-            Crie ou restaure um agente antes de montar um workflow.
+            {t("agents.createOrRestoreAgent")}
           </p>
         ) : (
           <>
-            <label className="block space-y-1.5 text-sm">
-              Nome
+            <label htmlFor="agent-workflow-name" className="block space-y-1.5 text-sm">
+              {t("agents.name")}
               <Input
+                id="agent-workflow-name"
                 required
                 maxLength={120}
                 value={draft.name}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               />
             </label>
-            <label className="block space-y-1.5 text-sm">
-              Descrição
+            <label htmlFor="agent-workflow-description" className="block space-y-1.5 text-sm">
+              {t("agents.descriptionLabel")}
               <Input
+                id="agent-workflow-description"
                 maxLength={500}
                 value={draft.description}
                 onChange={(event) => setDraft({ ...draft, description: event.target.value })}
@@ -224,17 +268,38 @@ export function AgentWorkflowsPanel({
             <div className="space-y-3">
               {draft.steps.map((step, index) => (
                 <fieldset key={step.id} className="space-y-3 rounded-md border border-border p-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
                     <Input
-                      aria-label={`Nome da etapa ${index + 1}`}
+                      className="min-w-0 flex-1"
+                      aria-label={t("agents.nameOfStep", { step: index + 1 })}
                       maxLength={120}
                       value={step.name}
                       onChange={(event) => updateStep(step.id, { name: event.target.value })}
                     />
+                    <Button
+                      type="button"
+                      aria-label={t("agents.moveStepUp", { step: index + 1 })}
+                      size="icon-sm"
+                      variant="ghost"
+                      disabled={index === 0}
+                      onClick={() => moveStep(index, -1)}
+                    >
+                      <ArrowUpIcon />
+                    </Button>
+                    <Button
+                      type="button"
+                      aria-label={t("agents.moveStepDown", { step: index + 1 })}
+                      size="icon-sm"
+                      variant="ghost"
+                      disabled={index === draft.steps.length - 1}
+                      onClick={() => moveStep(index, 1)}
+                    >
+                      <ArrowDownIcon />
+                    </Button>
                     {draft.steps.length > 1 ? (
                       <Button
                         type="button"
-                        aria-label={`Remover etapa ${index + 1}`}
+                        aria-label={t("agents.removeStep", { step: index + 1 })}
                         size="icon-sm"
                         variant="ghost"
                         onClick={() =>
@@ -254,22 +319,36 @@ export function AgentWorkflowsPanel({
                       value && updateStep(step.id, { agentProfileId: value })
                     }
                   >
-                    <SelectTrigger aria-label={`Agente da etapa ${index + 1}`}>
-                      <SelectValue placeholder="Selecione agente" />
+                    <SelectTrigger aria-label={t("agents.stepAgent", { step: index + 1 })}>
+                      <SelectValue placeholder={t("agents.selectAgent")} />
                     </SelectTrigger>
                     <SelectPopup>
+                      {!agents.some((agent) => agent.id === step.agentProfileId) ? (
+                        <SelectItem value={step.agentProfileId}>
+                          {t("agents.unavailableAgent")}
+                        </SelectItem>
+                      ) : null}
                       {activeAgents.map((agent) => (
                         <SelectItem key={agent.id} value={agent.id}>
                           {agent.name}
                         </SelectItem>
                       ))}
+                      {agents
+                        .filter(
+                          (agent) => Boolean(agent.archivedAt) && agent.id === step.agentProfileId,
+                        )
+                        .map((agent) => (
+                          <SelectItem key={agent.id} value={agent.id}>
+                            {agent.name} ({t("agents.archivedSuffix")})
+                          </SelectItem>
+                        ))}
                     </SelectPopup>
                   </Select>
                   <Textarea
-                    aria-label={`Tarefa da etapa ${index + 1}`}
+                    aria-label={t("agents.stepTask", { step: index + 1 })}
                     required
                     maxLength={8_000}
-                    placeholder="Descreva o trabalho desta etapa"
+                    placeholder={t("agents.stepTaskPlaceholder")}
                     value={step.task}
                     onChange={(event) => updateStep(step.id, { task: event.target.value })}
                   />
@@ -279,27 +358,36 @@ export function AgentWorkflowsPanel({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={draft.steps.length >= 20}
-                onClick={() =>
-                  setDraft({ ...draft, steps: [...draft.steps, makeStep(activeAgents[0]!.id)] })
-                }
+                disabled={draft.steps.length >= 20 || activeAgents.length === 0}
+                onClick={() => {
+                  const firstActiveAgent = activeAgents[0];
+                  if (!firstActiveAgent) return;
+                  setDraft({
+                    ...draft,
+                    steps: [...draft.steps, makeStep(firstActiveAgent.id, t("agents.step"))],
+                  });
+                }}
               >
-                <PlusIcon /> Adicionar etapa
+                <PlusIcon /> {t("agents.addStep")}
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Gatilho manual. A execução e o histórico ainda não estão disponíveis.
-            </p>
+            {activeAgents.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t("agents.needAgentForStep")}</p>
+            ) : null}
+            <p className="text-xs text-muted-foreground">{t("agents.manualTrigger")}</p>
             <Button
               className="w-full"
               type="submit"
               disabled={
                 !draft.name.trim() ||
                 draft.steps.length === 0 ||
-                draft.steps.some((step) => !step.task.trim())
+                draft.steps.some(
+                  (step) =>
+                    !step.task.trim() || !agents.some((agent) => agent.id === step.agentProfileId),
+                )
               }
             >
-              {editingId ? "Salvar workflow" : "Criar workflow"}
+              {t(editingId ? "agents.saveWorkflow" : "agents.createWorkflow")}
             </Button>
           </>
         )}

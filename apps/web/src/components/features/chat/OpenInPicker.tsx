@@ -107,9 +107,6 @@ export const resolveOpenInOptions = (
       kind: "brand",
     },
     {
-      kind: "brand",
-    },
-    {
       Icon: IntelliJIdeaIcon,
       value: "idea",
       kind: "brand",

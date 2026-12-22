@@ -26,7 +26,7 @@ function providerEntry(instanceId: string, driver: string) {
 function renderPicker(input: {
   instanceId: string;
   driver: string;
-  model: string;
+  model?: string;
   options: ReadonlyArray<ModelEsque>;
   includeEntry?: boolean;
   triggerLabel?: string;
@@ -36,7 +36,7 @@ function renderPicker(input: {
   return renderToStaticMarkup(
     <ProviderModelPicker
       activeInstanceId={instanceId}
-      model={input.model}
+      model={input.model ?? ""}
       lockedProvider={null}
       instanceEntries={input.includeEntry === false ? [] : [entry]}
       modelOptionsByInstance={new Map([[instanceId, input.options]])}

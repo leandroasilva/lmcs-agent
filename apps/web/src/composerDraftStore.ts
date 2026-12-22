@@ -1202,7 +1202,6 @@ export function deriveEffectiveComposerModelState(input: {
           { preserveUnavailableSelection: preserveThreadModel },
         )
       : null) ??
-    null ??
     resolveAppModelSelection(
       input.selectedProvider,
       input.settings,
@@ -1236,7 +1235,6 @@ export function deriveEffectiveComposerModelState(input: {
         activeSelection.model,
         { preserveUnavailableSelection: true },
       ) ??
-      null ??
       resolveAppModelSelection(
         input.selectedProvider,
         input.settings,

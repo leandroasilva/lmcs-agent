@@ -11,6 +11,7 @@ export type SettingsSheetTarget =
   | "SettingsEnvironmentNewThreads"
   | "SettingsEnvironmentSourceControl"
   | "SettingsEnvironmentAgentBehavior"
+  | "SettingsAgents"
   | "SettingsEnvironmentMaintenance"
   | "SettingsKeyboard"
   | "SettingsProjectGrouping"

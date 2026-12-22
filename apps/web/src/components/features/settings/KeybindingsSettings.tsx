@@ -1620,7 +1620,7 @@ export function KeybindingsSettingsPanel() {
           </div>
         }
       >
-        {!isElectron ? <BrowserKeybindingNotice /> : null}
+        {!isElectron() ? <BrowserKeybindingNotice /> : null}
 
         <KeybindingsList {...listProps} />
       </SettingsSection>

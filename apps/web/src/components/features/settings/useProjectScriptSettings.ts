@@ -110,7 +110,7 @@ export function useProjectScriptSettings(
           },
         });
         if (result._tag === "Failure") return reportScriptFailure(result);
-        if (!isElectron) continue;
+        if (!isElectron()) continue;
         const changedIds = scriptId
           ? [scriptId]
           : current
