@@ -21,11 +21,13 @@ import {
   type StartAgentWorkflowRunInput,
   type RetryAgentWorkflowRunInput,
   type CancelAgentWorkflowRunInput,
+  type ResumeAgentWorkflowRunInput,
   createProject,
   deleteProject,
   startAgentWorkflowRun,
   retryAgentWorkflowRun,
   cancelAgentWorkflowRun,
+  resumeAgentWorkflowRun,
   updateProject,
 } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -36,6 +38,7 @@ export type {
   StartAgentWorkflowRunInput,
   RetryAgentWorkflowRunInput,
   CancelAgentWorkflowRunInput,
+  ResumeAgentWorkflowRunInput,
   UpdateProjectInput,
 } from "../operations/commands.ts";
 
@@ -133,6 +136,12 @@ export function createProjectEnvironmentAtoms<R, E>(
     cancelAgentWorkflowRun: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:agent-workflow-run:cancel",
       execute: (input: CancelAgentWorkflowRunInput) => cancelAgentWorkflowRun(input),
+      scheduler: projectScheduler,
+      concurrency: projectConcurrency,
+    }),
+    resumeAgentWorkflowRun: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:agent-workflow-run:resume",
+      execute: (input: ResumeAgentWorkflowRunInput) => resumeAgentWorkflowRun(input),
       scheduler: projectScheduler,
       concurrency: projectConcurrency,
     }),

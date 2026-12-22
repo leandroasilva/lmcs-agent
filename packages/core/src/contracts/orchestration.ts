@@ -1152,6 +1152,15 @@ const AgentWorkflowRunCancelCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
+const AgentWorkflowRunResumeCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.resume"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  sourceRunId: TrimmedNonEmptyString,
+  runId: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+
 const AgentWorkflowRunCreateCommand = Schema.Struct({
   type: Schema.Literal("agent.workflow-run.create"),
   commandId: CommandId,
@@ -1493,6 +1502,7 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   AgentWorkflowRunStartCommand,
   AgentWorkflowRunRetryCommand,
   AgentWorkflowRunCancelCommand,
+  AgentWorkflowRunResumeCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
   ThreadArchiveCommand,
@@ -1530,6 +1540,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   AgentWorkflowRunStartCommand,
   AgentWorkflowRunRetryCommand,
   AgentWorkflowRunCancelCommand,
+  AgentWorkflowRunResumeCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
   ThreadArchiveCommand,

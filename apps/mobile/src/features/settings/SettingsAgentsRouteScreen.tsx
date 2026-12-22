@@ -137,6 +137,9 @@ export function SettingsAgentsRouteScreen() {
   const retryWorkflowRunCommand = useAtomCommand(projectEnvironment.retryAgentWorkflowRun, {
     reportFailure: false,
   });
+  const resumeWorkflowRunCommand = useAtomCommand(projectEnvironment.resumeAgentWorkflowRun, {
+    reportFailure: false,
+  });
   const cancelWorkflowRunCommand = useAtomCommand(projectEnvironment.cancelAgentWorkflowRun, {
     reportFailure: false,
   });
@@ -355,6 +358,19 @@ export function SettingsAgentsRouteScreen() {
     });
     if (result._tag !== "Success") {
       Alert.alert(t("settings.agents.runs"), t("settings.agents.runCancelFailed"));
+    }
+    setStartingRunKey(null);
+  };
+
+  const resumeWorkflowRun = async (projectId: ProjectId, run: AgentWorkflowRunSummary) => {
+    if (!target) return;
+    setStartingRunKey(`${projectId}:${run.workflowId}`);
+    const result = await resumeWorkflowRunCommand({
+      environmentId: target.environment.environmentId,
+      input: { projectId, sourceRunId: run.id, runId: uuidv4() },
+    });
+    if (result._tag !== "Success") {
+      Alert.alert(t("settings.agents.runs"), t("settings.agents.runResumeFailed"));
     }
     setStartingRunKey(null);
   };
@@ -1185,18 +1201,34 @@ export function SettingsAgentsRouteScreen() {
                                     </Text>
                                   </Pressable>
                                 ) : (
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    disabled={startingRunKey !== null}
-                                    onPress={() => void retryWorkflowRun(project.id, run)}
-                                    className="self-start rounded-full bg-card px-4 py-2"
-                                  >
-                                    <Text className="text-sm text-foreground">
-                                      {startingRunKey === `${project.id}:${run.workflowId}`
-                                        ? t("settings.agents.retryingRun")
-                                        : t("settings.agents.runAgain")}
-                                    </Text>
-                                  </Pressable>
+                                  <View className="flex-row flex-wrap gap-2">
+                                    {run.status === "failed" || run.status === "cancelled" ? (
+                                      <Pressable
+                                        accessibilityRole="button"
+                                        disabled={startingRunKey !== null}
+                                        onPress={() => void resumeWorkflowRun(project.id, run)}
+                                        className="rounded-full bg-card px-4 py-2"
+                                      >
+                                        <Text className="text-sm text-foreground">
+                                          {startingRunKey === `${project.id}:${run.workflowId}`
+                                            ? t("settings.agents.resumingRun")
+                                            : t("settings.agents.resumeRun")}
+                                        </Text>
+                                      </Pressable>
+                                    ) : null}
+                                    <Pressable
+                                      accessibilityRole="button"
+                                      disabled={startingRunKey !== null}
+                                      onPress={() => void retryWorkflowRun(project.id, run)}
+                                      className="rounded-full bg-card px-4 py-2"
+                                    >
+                                      <Text className="text-sm text-foreground">
+                                        {startingRunKey === `${project.id}:${run.workflowId}`
+                                          ? t("settings.agents.retryingRun")
+                                          : t("settings.agents.runAgain")}
+                                      </Text>
+                                    </Pressable>
+                                  </View>
                                 )}
                               </View>
                             ))

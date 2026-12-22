@@ -31,6 +31,7 @@ import {
   type DiscoveredLocalServerList,
   EventId,
   prepareAgentWorkflowRun,
+  resumeAgentWorkflowRun,
   retryAgentWorkflowRun,
   summarizeAgentWorkflowRun,
   type EditorId,
@@ -1998,6 +1999,41 @@ const makeWsRpcLayer = (
                   projectId: retryCommand.projectId,
                   run: retryRun,
                   createdAt: retryCommand.createdAt,
+                };
+              } else if (normalizedCommand.type === "agent.workflow-run.resume") {
+                const resumeCommand = normalizedCommand;
+                const sourceRun = yield* readLatestWorkflowRun(
+                  resumeCommand.projectId,
+                  resumeCommand.sourceRunId,
+                ).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestrationDispatchCommandError({
+                        message: "Could not load the workflow run to resume.",
+                        cause,
+                      }),
+                  ),
+                );
+                if (!sourceRun || sourceRun.projectId !== resumeCommand.projectId) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "The workflow run to resume could not be found in this project.",
+                  });
+                }
+                const resumedRun = resumeAgentWorkflowRun(sourceRun, {
+                  id: resumeCommand.runId,
+                  createdAt: resumeCommand.createdAt,
+                });
+                if (!resumedRun) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "Only failed or cancelled workflow runs can be resumed.",
+                  });
+                }
+                normalizedCommand = {
+                  type: "agent.workflow-run.create",
+                  commandId: resumeCommand.commandId,
+                  projectId: resumeCommand.projectId,
+                  run: resumedRun,
+                  createdAt: resumeCommand.createdAt,
                 };
               } else if (normalizedCommand.type === "agent.workflow-run.cancel") {
                 const cancelCommand = normalizedCommand;

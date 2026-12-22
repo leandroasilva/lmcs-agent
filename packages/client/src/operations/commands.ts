@@ -34,6 +34,7 @@ export type DeleteProjectInput = CommandInput<"project.delete">;
 export type StartAgentWorkflowRunInput = CommandInput<"agent.workflow-run.start">;
 export type RetryAgentWorkflowRunInput = CommandInput<"agent.workflow-run.retry">;
 export type CancelAgentWorkflowRunInput = CommandInput<"agent.workflow-run.cancel">;
+export type ResumeAgentWorkflowRunInput = CommandInput<"agent.workflow-run.resume">;
 export type CreateThreadInput = CommandInput<"thread.create">;
 export type DeleteThreadInput = CommandInput<"thread.delete">;
 export type ArchiveThreadInput = CommandInput<"thread.archive">;
@@ -156,6 +157,17 @@ export const cancelAgentWorkflowRun: (input: CancelAgentWorkflowRunInput) => Com
     return yield* dispatch({
       ...input,
       type: "agent.workflow-run.cancel",
+      commandId: metadata.commandId,
+      createdAt: metadata.createdAt,
+    });
+  });
+
+export const resumeAgentWorkflowRun: (input: ResumeAgentWorkflowRunInput) => CommandEffect =
+  Effect.fn("EnvironmentCommands.resumeAgentWorkflowRun")(function* (input) {
+    const metadata = yield* timestampedCommandMetadata(input);
+    return yield* dispatch({
+      ...input,
+      type: "agent.workflow-run.resume",
       commandId: metadata.commandId,
       createdAt: metadata.createdAt,
     });

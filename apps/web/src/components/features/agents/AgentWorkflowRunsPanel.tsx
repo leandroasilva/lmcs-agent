@@ -44,6 +44,9 @@ function WorkflowRunsForProject({
   const retryRun = useAtomCommand(projectEnvironment.retryAgentWorkflowRun, {
     reportFailure: false,
   });
+  const resumeRun = useAtomCommand(projectEnvironment.resumeAgentWorkflowRun, {
+    reportFailure: false,
+  });
   const cancelRun = useAtomCommand(projectEnvironment.cancelAgentWorkflowRun, {
     reportFailure: false,
   });
@@ -147,6 +150,25 @@ function WorkflowRunsForProject({
         result._tag === "Failure"
           ? formatEnvironmentQueryError(result.cause)
           : t("agents.runCancelFailed"),
+      );
+    }
+    setStartingWorkflowId(null);
+  };
+
+  const resumeWorkflowRun = async (sourceRun: AgentWorkflowRunSummary) => {
+    setStartingWorkflowId(sourceRun.workflowId);
+    setStartError(null);
+    const result = await resumeRun({
+      environmentId,
+      input: { projectId, sourceRunId: sourceRun.id, runId: randomUUID() },
+    });
+    if (result._tag === "Success") {
+      await loadPage(cursor, false);
+    } else {
+      setStartError(
+        result._tag === "Failure"
+          ? formatEnvironmentQueryError(result.cause)
+          : t("agents.runResumeFailed"),
       );
     }
     setStartingWorkflowId(null);
@@ -261,16 +283,30 @@ function WorkflowRunsForProject({
                       : t("agents.cancelRun")}
                   </Button>
                 ) : (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={startingWorkflowId !== null}
-                    onClick={() => void retryWorkflowRun(run)}
-                  >
-                    {startingWorkflowId === run.workflowId
-                      ? t("agents.retryingRun")
-                      : t("agents.runAgain")}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    {run.status === "failed" || run.status === "cancelled" ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={startingWorkflowId !== null}
+                        onClick={() => void resumeWorkflowRun(run)}
+                      >
+                        {startingWorkflowId === run.workflowId
+                          ? t("agents.resumingRun")
+                          : t("agents.resumeRun")}
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={startingWorkflowId !== null}
+                      onClick={() => void retryWorkflowRun(run)}
+                    >
+                      {startingWorkflowId === run.workflowId
+                        ? t("agents.retryingRun")
+                        : t("agents.runAgain")}
+                    </Button>
+                  </div>
                 )}
                 <ol className="mt-3 space-y-1 border-l border-border pl-3">
                   {run.steps.map((step) => (

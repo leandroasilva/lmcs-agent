@@ -225,6 +225,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
     case "agent.workflow-run.start":
     case "agent.workflow-run.retry":
     case "agent.workflow-run.cancel":
+    case "agent.workflow-run.resume":
       return yield* new OrchestrationCommandInvariantError({
         commandType: command.type,
         detail: "Workflow launch commands must be resolved by the transport before dispatch.",

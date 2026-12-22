@@ -141,6 +141,40 @@ export function retryAgentWorkflowRun(
   };
 }
 
+/** Resume a failed or cancelled snapshot at its first unfinished step. */
+export function resumeAgentWorkflowRun(
+  source: AgentWorkflowRun,
+  input: { readonly id: string; readonly createdAt: string },
+): AgentWorkflowRun | undefined {
+  if (source.status !== "failed" && source.status !== "cancelled") return undefined;
+  const currentStepIndex = source.steps.findIndex((step) => step.status !== "succeeded");
+  if (currentStepIndex < 0) return undefined;
+  return {
+    id: input.id,
+    projectId: source.projectId,
+    workflowId: source.workflowId,
+    workflowName: source.workflowName,
+    status: "queued",
+    currentStepIndex,
+    steps: source.steps.map((step, index) =>
+      index < currentStepIndex && step.status === "succeeded"
+        ? step
+        : {
+            id: step.id,
+            name: step.name,
+            agentProfileId: step.agentProfileId,
+            task: step.task,
+            agentInstructions: step.agentInstructions,
+            ...(step.providerInstanceId ? { providerInstanceId: step.providerInstanceId } : {}),
+            ...(step.model ? { model: step.model } : {}),
+            status: "pending" as const,
+          },
+    ),
+    createdAt: input.createdAt,
+    updatedAt: input.createdAt,
+  };
+}
+
 export const AgentWorkflowRunEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("run.started"), at: IsoDateTime }),
   Schema.Struct({
@@ -232,12 +266,13 @@ export function applyAgentWorkflowRunEvent(
   event: AgentWorkflowRunEvent,
 ): AgentWorkflowRunTransition {
   if (event.type === "run.started") {
-    if (run.status !== "queued" || run.steps.length === 0) {
+    const currentStepIndex = run.steps.findIndex((step) => step.status === "pending");
+    if (run.status !== "queued" || currentStepIndex < 0) {
       return { ok: false, reason: "invalid-transition" };
     }
     return {
       ok: true,
-      run: { ...run, status: "running", currentStepIndex: 0, updatedAt: event.at },
+      run: { ...run, status: "running", currentStepIndex, updatedAt: event.at },
     };
   }
 

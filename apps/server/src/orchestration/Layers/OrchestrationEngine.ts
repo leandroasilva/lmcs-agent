@@ -71,6 +71,7 @@ function commandToAggregateRef(command: OrchestrationCommand): {
     case "agent.workflow-run.start":
     case "agent.workflow-run.retry":
     case "agent.workflow-run.cancel":
+    case "agent.workflow-run.resume":
     case "project.create":
     case "project.meta.update":
     case "project.delete":
