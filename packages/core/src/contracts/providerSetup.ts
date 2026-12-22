@@ -143,6 +143,8 @@ export const ProviderInstallState = Schema.Struct({
   phase: Schema.Literals([
     "idle",
     "downloading",
+    "installing",
+    "removing",
     "extracting",
     "verifying",
     "succeeded",

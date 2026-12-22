@@ -136,6 +136,7 @@ import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as ProviderService from "./provider/Services/ProviderService.ts";
 import { ProviderAuthService } from "./provider/Services/ProviderAuthService.ts";
 import { ProviderInstanceRegistry } from "./provider/Services/ProviderInstanceRegistry.ts";
+import { ProviderInstallation } from "./provider/Services/ProviderInstallation.ts";
 import type { ProviderInstance } from "./provider/ProviderDriver.ts";
 import * as ProviderSessionDirectory from "./provider/Services/ProviderSessionDirectory.ts";
 import { ProviderAdapterRequestError } from "./provider/Errors.ts";
@@ -519,6 +520,7 @@ const buildAppUnderTest = (options?: {
     usageLimitSources?: Partial<UsageLimitSources.UsageLimitSources["Service"]>;
     providerService?: Partial<ProviderService.ProviderService["Service"]>;
     providerAuth?: Partial<ProviderAuthService["Service"]>;
+    providerInstallation?: Partial<ProviderInstallation["Service"]>;
     providerInstanceRegistry?: Partial<ProviderInstanceRegistry["Service"]>;
     serverSettings?: Partial<ServerSettings.ServerSettingsService["Service"]>;
     externalLauncher?: Partial<ExternalLauncher.ExternalLauncher["Service"]>;
@@ -809,6 +811,13 @@ const buildAppUnderTest = (options?: {
           }),
           Layer.mock(ProviderAuthService)({
             ...options?.layers?.providerAuth,
+          }),
+          Layer.mock(ProviderInstallation)({
+            start: () => Effect.die("Provider installation is not stubbed in this test"),
+            cancel: () => Effect.die("Provider installation is not stubbed in this test"),
+            remove: () => Effect.die("Provider installation is not stubbed in this test"),
+            changes: () => Stream.empty,
+            ...options?.layers?.providerInstallation,
           }),
           Layer.mock(ProviderInstanceRegistry)({
             getInstance: () => Effect.undefined,
@@ -6258,26 +6267,26 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
                 ),
             },
             providerInstallation: {
-              start: Effect.sync(() => {
-                calls.push("start");
-                return state;
-              }),
-              cancel: (operationId) =>
+              start: () =>
+                Effect.sync(() => {
+                  calls.push("start");
+                  return state;
+                }),
+              cancel: (input) =>
                 Effect.gen(function* () {
-                  calls.push(`cancel:${operationId}`);
-                  if (operationId !== state.operationId) {
-                    return Effect.fail(
-                      new ProviderInstallationError({
-                        operation: "cancel",
-                        detail: "This installation is no longer running.",
-                        cause: new Error("Private download diagnostics."),
-                      }),
-                    );
+                  calls.push(`cancel:${input.operationId}`);
+                  if (input.operationId !== state.operationId) {
+                    return yield* new ProviderSetupError({
+                      instanceId: input.instanceId,
+                      operation: "cancel",
+                      detail: "This installation is no longer running.",
+                      cause: new Error("Private download diagnostics."),
+                    });
                   }
                   state = { ...state, phase: "cancelled" };
                   return state;
                 }),
-              changes: Stream.fromEffect(Effect.sync(() => state)),
+              changes: () => Stream.fromEffect(Effect.sync(() => state)),
             },
           },
         });

@@ -2255,6 +2255,8 @@
         "downloading": "Baixando {{downloaded}} MB.",
         "downloadingWithTotal": "Baixando {{downloaded}} MB de {{total}} MB.",
         "extracting": "Extraindo o {{provider}}.",
+        "installing": "Instalando o pacote do provider.",
+        "removing": "Removendo o pacote do provider.",
         "verifyingDownload": "Verificando o runtime baixado.",
         "installed": "Instalado.",
         "customRuntimeUnavailable": "O runtime do {{provider}} configurado está indisponível.",
