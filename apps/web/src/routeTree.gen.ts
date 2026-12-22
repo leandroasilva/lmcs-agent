@@ -13,6 +13,7 @@ import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UsageRouteImport } from './routes/usage'
+import { Route as AgentsRouteImport } from './routes/agents'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
@@ -45,6 +46,11 @@ const ConnectRoute = ConnectRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgentsRoute = AgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UsageRoute = UsageRouteImport.update({
@@ -155,6 +161,7 @@ export interface FileRoutesByFullPath {
   '/connect': typeof ConnectRoute
   '/settings': typeof SettingsRouteWithChildren
   '/usage': typeof UsageRoute
+  '/agents': typeof AgentsRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -178,6 +185,7 @@ export interface FileRoutesByTo {
   '/connect': typeof ConnectRoute
   '/settings': typeof SettingsRouteWithChildren
   '/usage': typeof UsageRoute
+  '/agents': typeof AgentsRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -204,6 +212,7 @@ export interface FileRoutesById {
   '/connect': typeof ConnectRoute
   '/settings': typeof SettingsRouteWithChildren
   '/usage': typeof UsageRoute
+  '/agents': typeof AgentsRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -231,6 +240,7 @@ export interface FileRouteTypes {
     | '/connect'
     | '/settings'
     | '/usage'
+    | '/agents'
     | '/welcome'
     | '/pull-requests'
     | '/projects/$projectKey'
@@ -254,6 +264,7 @@ export interface FileRouteTypes {
     | '/connect'
     | '/settings'
     | '/usage'
+    | '/agents'
     | '/welcome'
     | '/pull-requests'
     | '/projects/$projectKey'
@@ -279,6 +290,7 @@ export interface FileRouteTypes {
     | '/connect'
     | '/settings'
     | '/usage'
+    | '/agents'
     | '/welcome'
     | '/_chat/pull-requests'
     | '/projects/$projectKey'
@@ -305,6 +317,7 @@ export interface RootRouteChildren {
   ConnectRoute: typeof ConnectRoute
   SettingsRoute: typeof SettingsRouteWithChildren
   UsageRoute: typeof UsageRoute
+  AgentsRoute: typeof AgentsRoute
   WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
 }
@@ -330,6 +343,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agents': {
+      id: '/agents'
+      path: '/agents'
+      fullPath: '/agents'
+      preLoaderRoute: typeof AgentsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/usage': {
@@ -532,6 +552,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectRoute: ConnectRoute,
   SettingsRoute: SettingsRouteWithChildren,
   UsageRoute: UsageRoute,
+  AgentsRoute: AgentsRoute,
   WelcomeRoute: WelcomeRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
 }
