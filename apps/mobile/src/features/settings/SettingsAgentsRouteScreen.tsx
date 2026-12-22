@@ -1160,7 +1160,11 @@ export function SettingsAgentsRouteScreen() {
                             </Text>
                           ) : visibleProjectRuns.length === 0 ? (
                             <Text className="p-4 text-sm text-foreground-muted">
-                              {t("settings.agents.projectRunsFilterEmpty")}
+                              {t(
+                                hasMoreRunsByProject[projectKey]
+                                  ? "settings.agents.projectRunsFilterPageEmpty"
+                                  : "settings.agents.projectRunsFilterEmpty",
+                              )}
                             </Text>
                           ) : (
                             visibleProjectRuns.map((run) => (

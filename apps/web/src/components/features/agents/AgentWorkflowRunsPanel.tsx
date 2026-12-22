@@ -260,7 +260,7 @@ function WorkflowRunsForProject({
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">
             {runs.length > 0
-              ? t("agents.projectRunsFilterEmpty")
+              ? t(hasMore ? "agents.projectRunsFilterPageEmpty" : "agents.projectRunsFilterEmpty")
               : t(hasMore ? "agents.projectRunsPageEmpty" : "agents.projectRunsEmpty")}
           </p>
           {hasMore ? (

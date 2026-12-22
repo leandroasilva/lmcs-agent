@@ -49,6 +49,7 @@
     "projectRunsEmpty": "Nenhuma execução de workflow neste projeto.",
     "projectRunsPageEmpty": "Nenhuma execução nesta página do histórico do projeto.",
     "projectRunsFilterEmpty": "Nenhuma execução corresponde a este filtro.",
+    "projectRunsFilterPageEmpty": "Nenhuma execução desta página corresponde ao filtro. Carregue mais para continuar.",
     "filterRuns": "Filtrar execuções de workflow",
     "runFilter.all": "Todas",
     "runFilter.active": "Ativas",

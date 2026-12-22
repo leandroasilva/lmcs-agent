@@ -225,6 +225,7 @@
       "runsNoProjects": "Adicione ou conecte um projeto de código para executar workflows.",
       "projectRunsEmpty": "Ainda não há execuções de workflow neste projeto.",
       "projectRunsFilterEmpty": "Nenhuma execução corresponde a este filtro.",
+      "projectRunsFilterPageEmpty": "Nenhuma execução desta página corresponde ao filtro. Carregue mais para continuar.",
       "runFilter": {
         "all": "Todas",
         "active": "Ativas",

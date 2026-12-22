@@ -225,6 +225,7 @@
       "runsNoProjects": "Add or connect a code project to run workflows.",
       "projectRunsEmpty": "No workflow runs for this project yet.",
       "projectRunsFilterEmpty": "No runs match this filter.",
+      "projectRunsFilterPageEmpty": "No runs on this page match this filter. Load more to continue.",
       "runFilter": {
         "all": "All",
         "active": "Active",
