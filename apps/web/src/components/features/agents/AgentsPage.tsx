@@ -100,6 +100,7 @@ export function AgentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDeleteAgent, setPendingDeleteAgent] = useState<AgentProfileType | null>(null);
   const [launchingAgentId, setLaunchingAgentId] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [section, setSection] = useState<"agents" | "workflows" | "runs">("agents");
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -127,6 +128,9 @@ export function AgentsPage() {
         });
         return;
       }
+      useComposerDraftStore.getState().setDraftThreadContext(opened.draftId, {
+        agentProfileId: agent.id,
+      });
       const preferredProvider = agent.providerInstanceId
         ? providerEntries.find((entry) => entry.instanceId === agent.providerInstanceId)
         : undefined;
@@ -171,6 +175,7 @@ export function AgentsPage() {
   };
 
   const save = () => {
+    if (importing) return;
     const existing = editingId ? agents.find((agent) => agent.id === editingId) : undefined;
     const { model: _model, projectId: _projectId, ...existingWithoutModel } = existing ?? {};
     const profile: AgentProfileType = {
@@ -206,6 +211,7 @@ export function AgentsPage() {
   };
 
   const duplicate = (agent: AgentProfileType) => {
+    if (importing) return;
     const { archivedAt: _archivedAt, ...copySource } = agent;
     const copy: AgentProfileType = {
       ...copySource,
@@ -218,6 +224,7 @@ export function AgentsPage() {
   };
 
   const deleteAgent = (agent: AgentProfileType) => {
+    if (importing) return;
     const referencingWorkflows = settings.agentWorkflows.filter((workflow) =>
       workflow.steps.some((step) => step.agentProfileId === agent.id),
     );
@@ -233,6 +240,7 @@ export function AgentsPage() {
   };
 
   const confirmDeleteAgent = () => {
+    if (importing) return;
     const agent = pendingDeleteAgent;
     if (!agent) return;
     updateSettings({ agentProfiles: agents.filter((item) => item.id !== agent.id) });
@@ -259,7 +267,12 @@ export function AgentsPage() {
   };
 
   const importAgents = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || importing) return;
+    if (pendingDeleteAgent) {
+      if (importInputRef.current) importInputRef.current.value = "";
+      return;
+    }
+    setImporting(true);
     try {
       if (file.size > MAX_AGENT_CONFIGURATION_IMPORT_BYTES) {
         throw new Error("Agent configuration import exceeds the size limit");
@@ -283,6 +296,13 @@ export function AgentsPage() {
           profiles: bundle.profiles.length,
           workflows: bundle.workflows.length,
         }),
+        ...(bundle.clearedProjectReferences > 0
+          ? {
+              description: t("agents.clearedProjectReferences", {
+                count: bundle.clearedProjectReferences,
+              }),
+            }
+          : {}),
       });
     } catch {
       toastManager.add({
@@ -291,6 +311,7 @@ export function AgentsPage() {
         description: t("agents.importInvalidDescription"),
       });
     } finally {
+      setImporting(false);
       if (importInputRef.current) importInputRef.current.value = "";
     }
   };
@@ -345,6 +366,7 @@ export function AgentsPage() {
           <AgentWorkflowsPanel
             workflows={settings.agentWorkflows}
             agents={agents}
+            disabled={importing}
             onChange={(agentWorkflows) => updateSettings({ agentWorkflows })}
           />
         ) : section === "runs" ? (
@@ -358,18 +380,33 @@ export function AgentsPage() {
                 size="sm"
                 variant="outline"
                 onClick={exportAgents}
-                disabled={agents.length === 0}
+                disabled={importing || agents.length === 0}
               >
                 {t("agents.exportAgents")}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => importInputRef.current?.click()}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={importing || pendingDeleteAgent !== null}
+                onClick={() => importInputRef.current?.click()}
+              >
                 {t("agents.importAgents")}
               </Button>
+              {importing ? (
+                <p
+                  className="self-center text-sm text-muted-foreground"
+                  role="status"
+                  aria-live="polite"
+                >
+                  {t("agents.importing")}
+                </p>
+              ) : null}
               <input
                 ref={importInputRef}
                 accept="application/json,.json"
                 className="hidden"
                 type="file"
+                disabled={importing || pendingDeleteAgent !== null}
                 onChange={(event) => void importAgents(event.currentTarget.files?.[0])}
               />
             </div>
@@ -379,6 +416,7 @@ export function AgentsPage() {
                   <Button
                     size="sm"
                     variant={showArchived ? "ghost" : "secondary"}
+                    disabled={importing}
                     onClick={() => setShowArchived(false)}
                   >
                     {t("agents.active")}
@@ -386,6 +424,7 @@ export function AgentsPage() {
                   <Button
                     size="sm"
                     variant={showArchived ? "secondary" : "ghost"}
+                    disabled={importing}
                     onClick={() => setShowArchived(true)}
                   >
                     {t("agents.archived")}
@@ -393,13 +432,21 @@ export function AgentsPage() {
                 </fieldset>
                 {visibleAgents.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">
-                    {showArchived ? t("agents.archivedAgentsEmpty") : t("agents.agentsEmpty")}
+                    {showArchived
+                      ? t("agents.archivedAgentsEmpty")
+                      : agents.some((agent) => agent.archivedAt)
+                        ? t("agents.noActiveAgents")
+                        : t("agents.agentsEmpty")}
                   </div>
                 ) : (
                   visibleAgents.map((agent) => (
                     <article key={agent.id} className="rounded-lg border border-border p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <button className="min-w-0 text-left" onClick={() => edit(agent)}>
+                        <button
+                          className="min-w-0 text-left"
+                          disabled={importing}
+                          onClick={() => edit(agent)}
+                        >
                           <h2 className="font-medium">{agent.name}</h2>
                           {agent.description ? (
                             <p className="mt-1 text-sm text-muted-foreground">
@@ -427,7 +474,7 @@ export function AgentsPage() {
                                     project:
                                       defaultProjects.find(
                                         (project) => project.id === agent.projectId,
-                                      )?.title ?? agent.projectId,
+                                      )?.title ?? t("agents.projectUnavailableLabel"),
                                   })
                                 : null}
                             </p>
@@ -454,6 +501,7 @@ export function AgentsPage() {
                             aria-label={t("agents.restoreNamed", { name: agent.name })}
                             size="icon-sm"
                             variant="ghost"
+                            disabled={importing}
                             onClick={() =>
                               updateSettings({
                                 agentProfiles: agents.map((item) =>
@@ -469,6 +517,7 @@ export function AgentsPage() {
                             aria-label={t("agents.archiveNamed", { name: agent.name })}
                             size="icon-sm"
                             variant="ghost"
+                            disabled={importing}
                             onClick={() => {
                               updateSettings({
                                 agentProfiles: agents.map((item) =>
@@ -491,6 +540,7 @@ export function AgentsPage() {
                             aria-label={t("agents.duplicateNamed", { name: agent.name })}
                             size="icon-sm"
                             variant="ghost"
+                            disabled={importing}
                             onClick={() => duplicate(agent)}
                           >
                             <CopyPlusIcon />
@@ -500,6 +550,7 @@ export function AgentsPage() {
                           aria-label={t("agents.deleteNamed", { name: agent.name })}
                           size="icon-sm"
                           variant="ghost"
+                          disabled={importing}
                           onClick={() => deleteAgent(agent)}
                         >
                           <Trash2Icon />
@@ -535,6 +586,11 @@ export function AgentsPage() {
                     </Button>
                   ) : null}
                 </div>
+                {agents.find((agent) => agent.id === editingId)?.archivedAt ? (
+                  <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+                    {t("agents.editingArchivedAgent")}
+                  </p>
+                ) : null}
                 <label htmlFor="agent-profile-name" className="block space-y-1.5 text-sm">
                   {t("agents.name")}
                   <Input
@@ -658,7 +714,7 @@ export function AgentsPage() {
                 <Button
                   className="w-full"
                   type="submit"
-                  disabled={!draft.name.trim() || !draft.instructions.trim()}
+                  disabled={importing || !draft.name.trim() || !draft.instructions.trim()}
                 >
                   {editingId ? null : <PlusIcon />}
                   {t(editingId ? "agents.saveChanges" : "agents.createAgent")}
@@ -685,7 +741,7 @@ export function AgentsPage() {
             <AlertDialogClose render={<Button variant="outline" />}>
               {t("agents.cancel")}
             </AlertDialogClose>
-            <Button variant="destructive" onClick={confirmDeleteAgent}>
+            <Button variant="destructive" disabled={importing} onClick={confirmDeleteAgent}>
               {t("agents.confirmDelete")}
             </Button>
           </AlertDialogFooter>

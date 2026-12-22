@@ -7,13 +7,16 @@ import * as Schema from "effect/Schema";
 
 const decodeBundle = Schema.decodeUnknownSync(AgentConfigurationExport);
 export const MAX_AGENT_CONFIGURATION_IMPORT_BYTES = 5 * 1024 * 1024;
+export type AgentConfigurationImportResult = AgentConfigurationExportType & {
+  readonly clearedProjectReferences: number;
+};
 
 export function parseAgentConfigurationImport(
   input: unknown,
   existing: { profileIds: ReadonlySet<string>; workflowIds: ReadonlySet<string> },
   createId: () => string,
   validProjectIds?: ReadonlySet<string>,
-): AgentConfigurationExportType {
+): AgentConfigurationImportResult {
   const bundle = Array.isArray(input)
     ? decodeBundle({ version: 1, profiles: input, workflows: [] })
     : decodeBundle(input);
@@ -30,6 +33,7 @@ export function parseAgentConfigurationImport(
 
   const profileIds = new Set(existing.profileIds);
   const profileIdMap = new Map<string, string>();
+  let clearedProjectReferences = 0;
   const profiles = bundle.profiles.map((profile) => {
     let id = profile.id;
     if (profileIds.has(id)) {
@@ -39,6 +43,7 @@ export function parseAgentConfigurationImport(
     profileIds.add(id);
     profileIdMap.set(profile.id, id);
     if (profile.projectId && validProjectIds && !validProjectIds.has(profile.projectId)) {
+      clearedProjectReferences += 1;
       const { projectId: _projectId, ...portableProfile } = profile;
       return { ...portableProfile, id };
     }
@@ -64,5 +69,5 @@ export function parseAgentConfigurationImport(
       }),
     };
   });
-  return { version: 1, profiles, workflows };
+  return { version: 1, profiles, workflows, clearedProjectReferences };
 }

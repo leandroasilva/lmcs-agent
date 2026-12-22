@@ -98,7 +98,7 @@ export function SettingsAgentsRouteScreen() {
         ? t("settings.agents.projectSummary", {
             name:
               defaultProjects.find((project) => project.id === profile.projectId)?.title ??
-              profile.projectId,
+              t("settings.agents.projectUnavailableLabel"),
           })
         : null,
     ]
@@ -116,7 +116,12 @@ export function SettingsAgentsRouteScreen() {
       ? defaultProjects.find((candidate) => candidate.id === profile.projectId)
       : defaultProjects[0];
     if (!project) {
-      Alert.alert(t("settings.agents.startChat"), t("settings.agents.noProject"));
+      Alert.alert(
+        t("settings.agents.startChat"),
+        profile.projectId
+          ? t("settings.agents.profileProjectUnavailable")
+          : t("settings.agents.noProject"),
+      );
       return;
     }
     navigation.navigate("NewTaskSheet", {
@@ -161,6 +166,7 @@ export function SettingsAgentsRouteScreen() {
   const importConfiguration = async () => {
     if (!target || transferPending || pending) return;
     setTransferPending(true);
+    setPending(true);
     try {
       const DocumentPicker = await import("expo-document-picker");
       const result = await DocumentPicker.getDocumentAsync({
@@ -195,10 +201,26 @@ export function SettingsAgentsRouteScreen() {
       });
       if (update._tag === "Success") {
         setSection("agents");
+        Alert.alert(
+          t("settings.agents.transferTitle"),
+          t(
+            bundle.clearedProjectReferences > 0
+              ? "settings.agents.importSuccessWithClearedProjects"
+              : "settings.agents.importSuccess",
+            {
+              profiles: bundle.profiles.length,
+              workflows: bundle.workflows.length,
+              clearedProjects: bundle.clearedProjectReferences,
+            },
+          ),
+        );
+      } else {
+        Alert.alert(t("settings.agents.transferTitle"), t("settings.agents.importSaveFailed"));
       }
     } catch {
       Alert.alert(t("settings.agents.transferTitle"), t("settings.agents.importError"));
     } finally {
+      setPending(false);
       setTransferPending(false);
     }
   };
@@ -211,7 +233,12 @@ export function SettingsAgentsRouteScreen() {
         environmentId: target.environment.environmentId,
         input: { patch: { agentWorkflows: next } },
       });
-      return result._tag === "Success";
+      if (result._tag === "Success") return true;
+      Alert.alert(t("settings.agents.workflows"), t("settings.agents.workflowSaveFailed"));
+      return false;
+    } catch {
+      Alert.alert(t("settings.agents.workflows"), t("settings.agents.workflowSaveFailed"));
+      return false;
     } finally {
       setPending(false);
     }
@@ -228,6 +255,21 @@ export function SettingsAgentsRouteScreen() {
     };
     const saved = await saveWorkflows([...workflows, copy]);
     if (saved) editWorkflow(copy);
+  };
+
+  const requestDeleteWorkflow = (workflow: AgentWorkflow) => {
+    Alert.alert(
+      t("settings.agents.deleteWorkflowConfirmTitle"),
+      t("settings.agents.deleteWorkflowConfirmDetail", { name: workflow.name }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("settings.agents.confirmDeleteWorkflow"),
+          style: "destructive",
+          onPress: () => void saveWorkflows(workflows.filter((item) => item.id !== workflow.id)),
+        },
+      ],
+    );
   };
 
   const editWorkflow = (workflow: AgentWorkflow) => {
@@ -293,6 +335,25 @@ export function SettingsAgentsRouteScreen() {
     });
   };
 
+  const saveProfiles = async (next: AgentProfileType[]) => {
+    if (!target || pending) return false;
+    setPending(true);
+    try {
+      const result = await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: { patch: { agentProfiles: next } },
+      });
+      if (result._tag === "Success") return true;
+      Alert.alert(t("settings.agents.profiles"), t("settings.agents.profileSaveFailed"));
+      return false;
+    } catch {
+      Alert.alert(t("settings.agents.profiles"), t("settings.agents.profileSaveFailed"));
+      return false;
+    } finally {
+      setPending(false);
+    }
+  };
+
   const save = async () => {
     if (!target || !draft.name.trim() || !draft.instructions.trim() || pending) return;
     const existing = editingId ? profiles.find((profile) => profile.id === editingId) : undefined;
@@ -317,39 +378,21 @@ export function SettingsAgentsRouteScreen() {
     const next = editingId
       ? profiles.map((entry) => (entry.id === editingId ? profile : entry))
       : [...profiles, profile];
-    setPending(true);
-    try {
-      const result = await updateSettings({
-        environmentId: target.environment.environmentId,
-        input: { patch: { agentProfiles: next } },
-      });
-      if (result._tag === "Success") {
-        setDraft(emptyDraft);
-        setEditingId(null);
-      }
-    } finally {
-      setPending(false);
+    if (await saveProfiles(next)) {
+      setDraft(emptyDraft);
+      setEditingId(null);
     }
   };
 
   const updateProfile = async (profile: AgentProfileType) => {
-    if (!target || pending) return;
-    setPending(true);
-    try {
-      await updateSettings({
-        environmentId: target.environment.environmentId,
-        input: {
-          patch: {
-            agentProfiles: profiles.map((entry) => (entry.id === profile.id ? profile : entry)),
-          },
-        },
-      });
-    } finally {
-      setPending(false);
-    }
+    await saveProfiles(profiles.map((entry) => (entry.id === profile.id ? profile : entry)));
   };
 
-  const removeProfile = async (profileId: string) => {
+  const confirmRemoveProfile = async (profileId: string) => {
+    await saveProfiles(profiles.filter((profile) => profile.id !== profileId));
+  };
+
+  const removeProfile = (profileId: string) => {
     if (!target || pending) return;
     const referencingWorkflows = workflows.filter((workflow) =>
       workflow.steps.some((step) => step.agentProfileId === profileId),
@@ -363,15 +406,20 @@ export function SettingsAgentsRouteScreen() {
       );
       return;
     }
-    setPending(true);
-    try {
-      await updateSettings({
-        environmentId: target.environment.environmentId,
-        input: { patch: { agentProfiles: profiles.filter((profile) => profile.id !== profileId) } },
-      });
-    } finally {
-      setPending(false);
-    }
+    const profile = profiles.find((candidate) => candidate.id === profileId);
+    if (!profile) return;
+    Alert.alert(
+      t("settings.agents.deleteConfirmTitle"),
+      t("settings.agents.deleteConfirmDetail", { name: profile.name }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("settings.agents.confirmDelete"),
+          style: "destructive",
+          onPress: () => void confirmRemoveProfile(profileId),
+        },
+      ],
+    );
   };
 
   const duplicateProfile = async (profile: AgentProfileType) => {
@@ -382,16 +430,7 @@ export function SettingsAgentsRouteScreen() {
       id: uuidv4(),
       name: `${profile.name} (${t("settings.agents.copy")})`.slice(0, 120),
     };
-    setPending(true);
-    try {
-      const result = await updateSettings({
-        environmentId: target.environment.environmentId,
-        input: { patch: { agentProfiles: [...profiles, copy] } },
-      });
-      if (result._tag === "Success") edit(copy);
-    } finally {
-      setPending(false);
-    }
+    if (await saveProfiles([...profiles, copy])) edit(copy);
   };
 
   return (
@@ -452,6 +491,14 @@ export function SettingsAgentsRouteScreen() {
                   <Text className="text-sm text-foreground">{t("settings.agents.import")}</Text>
                 </Pressable>
               </View>
+              {transferPending ? (
+                <Text
+                  className="px-1 text-sm text-foreground-muted"
+                  accessibilityLiveRegion="polite"
+                >
+                  {t("settings.agents.transferInProgress")}
+                </Text>
+              ) : null}
               {section === "runs" ? (
                 <SettingsSection title={t("settings.agents.runs")}>
                   <Text className="p-4 text-sm text-foreground-muted">
@@ -468,13 +515,18 @@ export function SettingsAgentsRouteScreen() {
                   <SettingsSection title={t("settings.agents.workflows")}>
                     {activeWorkflows.length === 0 ? (
                       <Text className="p-4 text-sm text-foreground-muted">
-                        {t("settings.agents.noWorkflows")}
+                        {t(
+                          workflows.some((workflow) => workflow.archivedAt)
+                            ? "settings.agents.noActiveWorkflows"
+                            : "settings.agents.noWorkflows",
+                        )}
                       </Text>
                     ) : (
                       activeWorkflows.map((workflow) => (
                         <View key={workflow.id} className="gap-2 border-b border-border px-4 py-3">
                           <Pressable
                             accessibilityRole="button"
+                            disabled={pending}
                             onPress={() => editWorkflow(workflow)}
                           >
                             <Text className="font-t3-medium text-base text-foreground">
@@ -485,10 +537,22 @@ export function SettingsAgentsRouteScreen() {
                                 count: workflow.steps.length,
                               })}
                             </Text>
+                            {workflow.steps.some(
+                              (step) =>
+                                profiles.find((profile) => profile.id === step.agentProfileId)
+                                  ?.archivedAt,
+                            ) ? (
+                              <Text className="mt-1 text-xs text-warning">
+                                {t("settings.agents.workflowUsesArchivedAgent")}
+                              </Text>
+                            ) : null}
                           </Pressable>
                           <View className="flex-row gap-4">
                             <Pressable
                               accessibilityRole="button"
+                              accessibilityLabel={t("settings.agents.duplicateNamed", {
+                                name: workflow.name,
+                              })}
                               disabled={pending}
                               onPress={() => void duplicateWorkflow(workflow)}
                             >
@@ -498,6 +562,9 @@ export function SettingsAgentsRouteScreen() {
                             </Pressable>
                             <Pressable
                               accessibilityRole="button"
+                              accessibilityLabel={t("settings.agents.archiveNamed", {
+                                name: workflow.name,
+                              })}
                               disabled={pending}
                               onPress={() =>
                                 void saveWorkflows(
@@ -515,12 +582,11 @@ export function SettingsAgentsRouteScreen() {
                             </Pressable>
                             <Pressable
                               accessibilityRole="button"
+                              accessibilityLabel={t("settings.agents.deleteNamed", {
+                                name: workflow.name,
+                              })}
                               disabled={pending}
-                              onPress={() =>
-                                void saveWorkflows(
-                                  workflows.filter((item) => item.id !== workflow.id),
-                                )
-                              }
+                              onPress={() => requestDeleteWorkflow(workflow)}
                             >
                               <Text className="text-sm text-danger">
                                 {t("settings.agents.delete")}
@@ -546,25 +612,52 @@ export function SettingsAgentsRouteScreen() {
                                 accessibilityRole="button"
                                 disabled={pending}
                                 onPress={() => editWorkflow(workflow)}
-                                className="flex-1"
+                                className="flex-1 gap-1"
                               >
                                 <Text className="text-base text-foreground">{workflow.name}</Text>
-                              </Pressable>
-                              <Pressable
-                                accessibilityRole="button"
-                                disabled={pending}
-                                onPress={() =>
-                                  void saveWorkflows(
-                                    workflows.map((item) =>
-                                      item.id === workflow.id ? restored : item,
-                                    ),
-                                  )
-                                }
-                              >
                                 <Text className="text-sm text-foreground-muted">
-                                  {t("settings.agents.restore")}
+                                  {t("settings.agents.workflowSummary", {
+                                    count: workflow.steps.length,
+                                  })}
                                 </Text>
+                                {workflow.description ? (
+                                  <Text className="text-sm text-foreground-muted">
+                                    {workflow.description}
+                                  </Text>
+                                ) : null}
                               </Pressable>
+                              <View className="gap-3">
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t("settings.agents.restoreNamed", {
+                                    name: workflow.name,
+                                  })}
+                                  disabled={pending}
+                                  onPress={() =>
+                                    void saveWorkflows(
+                                      workflows.map((item) =>
+                                        item.id === workflow.id ? restored : item,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <Text className="text-sm text-foreground-muted">
+                                    {t("settings.agents.restore")}
+                                  </Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t("settings.agents.deleteNamed", {
+                                    name: workflow.name,
+                                  })}
+                                  disabled={pending}
+                                  onPress={() => requestDeleteWorkflow(workflow)}
+                                >
+                                  <Text className="text-sm text-danger">
+                                    {t("settings.agents.delete")}
+                                  </Text>
+                                </Pressable>
+                              </View>
                             </View>
                           );
                         })}
@@ -577,6 +670,11 @@ export function SettingsAgentsRouteScreen() {
                         : "settings.agents.createWorkflow",
                     )}
                   >
+                    {workflows.find((workflow) => workflow.id === editingWorkflowId)?.archivedAt ? (
+                      <Text className="px-4 pb-2 text-sm text-foreground-muted">
+                        {t("settings.agents.editingArchivedWorkflow")}
+                      </Text>
+                    ) : null}
                     {activeProfiles.length === 0 && !editingWorkflowId ? (
                       <Text className="p-4 text-sm text-foreground-muted">
                         {t("settings.agents.needProfile")}
@@ -603,7 +701,9 @@ export function SettingsAgentsRouteScreen() {
                               </Text>
                               <Pressable
                                 accessibilityRole="button"
-                                accessibilityLabel={t("settings.agents.moveStepUp")}
+                                accessibilityLabel={t("settings.agents.moveStepUp", {
+                                  step: index + 1,
+                                })}
                                 disabled={index === 0}
                                 onPress={() => {
                                   const steps = [...workflowDraft.steps];
@@ -618,7 +718,9 @@ export function SettingsAgentsRouteScreen() {
                               </Pressable>
                               <Pressable
                                 accessibilityRole="button"
-                                accessibilityLabel={t("settings.agents.moveStepDown")}
+                                accessibilityLabel={t("settings.agents.moveStepDown", {
+                                  step: index + 1,
+                                })}
                                 disabled={index === workflowDraft.steps.length - 1}
                                 onPress={() => {
                                   const steps = [...workflowDraft.steps];
@@ -634,7 +736,9 @@ export function SettingsAgentsRouteScreen() {
                               {workflowDraft.steps.length > 1 ? (
                                 <Pressable
                                   accessibilityRole="button"
-                                  accessibilityLabel={t("settings.agents.removeStep")}
+                                  accessibilityLabel={t("settings.agents.removeStep", {
+                                    step: index + 1,
+                                  })}
                                   onPress={() =>
                                     setWorkflowDraft({
                                       ...workflowDraft,
@@ -812,12 +916,20 @@ export function SettingsAgentsRouteScreen() {
                   <SettingsSection title={t("settings.agents.profiles")}>
                     {activeProfiles.length === 0 ? (
                       <Text className="p-4 text-sm text-foreground-muted">
-                        {t("settings.agents.empty")}
+                        {t(
+                          profiles.some((profile) => profile.archivedAt)
+                            ? "settings.agents.noActiveProfiles"
+                            : "settings.agents.empty",
+                        )}
                       </Text>
                     ) : (
                       activeProfiles.map((profile) => (
                         <View key={profile.id} className="gap-2 border-b border-border px-4 py-3">
-                          <Pressable accessibilityRole="button" onPress={() => edit(profile)}>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={pending}
+                            onPress={() => edit(profile)}
+                          >
                             <Text className="font-t3-medium text-base text-foreground">
                               {profile.name}
                             </Text>
@@ -847,6 +959,9 @@ export function SettingsAgentsRouteScreen() {
                           <View className="flex-row gap-4">
                             <Pressable
                               accessibilityRole="button"
+                              accessibilityLabel={t("settings.agents.duplicateNamed", {
+                                name: profile.name,
+                              })}
                               disabled={pending}
                               onPress={() => void duplicateProfile(profile)}
                             >
@@ -856,6 +971,9 @@ export function SettingsAgentsRouteScreen() {
                             </Pressable>
                             <Pressable
                               accessibilityRole="button"
+                              accessibilityLabel={t("settings.agents.archiveNamed", {
+                                name: profile.name,
+                              })}
                               disabled={pending}
                               onPress={() =>
                                 void updateProfile({
@@ -870,6 +988,9 @@ export function SettingsAgentsRouteScreen() {
                             </Pressable>
                             <Pressable
                               accessibilityRole="button"
+                              accessibilityLabel={t("settings.agents.deleteNamed", {
+                                name: profile.name,
+                              })}
                               disabled={pending}
                               onPress={() => void removeProfile(profile.id)}
                             >
@@ -902,21 +1023,43 @@ export function SettingsAgentsRouteScreen() {
                             className="flex-1"
                           >
                             <Text className="text-base text-foreground">{profile.name}</Text>
+                            {profile.description ? (
+                              <Text className="mt-1 text-sm text-foreground-muted">
+                                {profile.description}
+                              </Text>
+                            ) : null}
                             {profileContextById.get(profile.id) ? (
                               <Text className="mt-1 text-xs text-foreground-muted">
                                 {profileContextById.get(profile.id)}
                               </Text>
                             ) : null}
                           </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={pending}
-                            onPress={() => void updateProfile(restored)}
-                          >
-                            <Text className="text-sm text-foreground-muted">
-                              {t("settings.agents.restore")}
-                            </Text>
-                          </Pressable>
+                          <View className="gap-3">
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={t("settings.agents.restoreNamed", {
+                                name: profile.name,
+                              })}
+                              disabled={pending}
+                              onPress={() => void updateProfile(restored)}
+                            >
+                              <Text className="text-sm text-foreground-muted">
+                                {t("settings.agents.restore")}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={t("settings.agents.deleteNamed", {
+                                name: profile.name,
+                              })}
+                              disabled={pending}
+                              onPress={() => void removeProfile(profile.id)}
+                            >
+                              <Text className="text-sm text-danger">
+                                {t("settings.agents.delete")}
+                              </Text>
+                            </Pressable>
+                          </View>
                         </View>
                       );
                     })}
@@ -925,6 +1068,11 @@ export function SettingsAgentsRouteScreen() {
               <SettingsSection
                 title={t(editingId ? "settings.agents.edit" : "settings.agents.create")}
               >
+                {profiles.find((profile) => profile.id === editingId)?.archivedAt ? (
+                  <Text className="px-4 pb-2 text-sm text-foreground-muted">
+                    {t("settings.agents.editingArchivedAgent")}
+                  </Text>
+                ) : null}
                 <Field
                   label={t("settings.agents.name")}
                   value={draft.name}

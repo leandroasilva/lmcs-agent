@@ -1129,6 +1129,9 @@ const ThreadCreateCommand = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(
+    TrimmedNonEmptyString.pipe(Schema.check(Schema.isMaxLength(128))),
+  ),
   createdAt: IsoDateTime,
   historyImport: Schema.optional(Schema.Literal(true)),
 });
@@ -1297,6 +1300,9 @@ const ThreadTurnStartBootstrapCreateThread = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(
+    TrimmedNonEmptyString.pipe(Schema.check(Schema.isMaxLength(128))),
+  ),
   createdAt: IsoDateTime,
 });
 
@@ -1772,6 +1778,9 @@ export const ThreadCreatedPayload = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(
+    TrimmedNonEmptyString.pipe(Schema.check(Schema.isMaxLength(128))),
+  ),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
