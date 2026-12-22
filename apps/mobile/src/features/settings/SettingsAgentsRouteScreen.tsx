@@ -4,7 +4,11 @@ import { useNavigation } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { ProjectId, ProviderInstanceId } from "@lmcstools/core";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  resolveAgentWorkflowStepLaunchability,
+} from "@lmcstools/core";
 import type {
   AgentProfile as AgentProfileType,
   AgentWorkflow,
@@ -507,6 +511,16 @@ export function SettingsAgentsRouteScreen() {
                   <Text className="p-4 text-sm text-foreground-muted">
                     {t("settings.agents.runsUnavailable")}
                   </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={pending}
+                    onPress={() => setSection("workflows")}
+                    className="mx-4 mb-4 items-center rounded-xl bg-card px-4 py-3"
+                  >
+                    <Text className="text-sm text-foreground">
+                      {t("settings.agents.openWorkflows")}
+                    </Text>
+                  </Pressable>
                 </SettingsSection>
               ) : section === "workflows" ? (
                 <>
@@ -540,11 +554,21 @@ export function SettingsAgentsRouteScreen() {
                                 count: workflow.steps.length,
                               })}
                             </Text>
+                            {workflow.enabled === false ? (
+                              <Text className="mt-1 text-xs text-warning">
+                                {t("settings.agents.workflowDisabled")}
+                              </Text>
+                            ) : null}
                             <View className="mt-2 gap-2">
                               {workflow.steps.map((step, index) => {
                                 const profile = profiles.find(
                                   (item) => item.id === step.agentProfileId,
                                 );
+                                const launchability = resolveAgentWorkflowStepLaunchability({
+                                  workflow,
+                                  step,
+                                  agentProfiles: profiles,
+                                });
                                 return (
                                   <Pressable
                                     key={step.id}
@@ -554,14 +578,11 @@ export function SettingsAgentsRouteScreen() {
                                       agent:
                                         profile?.name ?? t("settings.agents.unavailableProfile"),
                                     })}
-                                    disabled={
-                                      pending ||
-                                      !profile ||
-                                      Boolean(profile.archivedAt) ||
-                                      !step.task.trim()
-                                    }
+                                    disabled={pending || launchability.status !== "ready"}
                                     onPress={() => {
-                                      if (profile) openProfileChat(profile, step.task);
+                                      if (launchability.status === "ready") {
+                                        openProfileChat(launchability.agent, step.task);
+                                      }
                                     }}
                                     className="flex-row items-center justify-between rounded-lg bg-muted px-3 py-2"
                                   >
@@ -597,6 +618,34 @@ export function SettingsAgentsRouteScreen() {
                             ) : null}
                           </Pressable>
                           <View className="flex-row gap-4">
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: workflow.enabled !== false }}
+                              accessibilityLabel={t(
+                                workflow.enabled === false
+                                  ? "settings.agents.enableWorkflowNamed"
+                                  : "settings.agents.disableWorkflowNamed",
+                                { name: workflow.name },
+                              )}
+                              disabled={pending}
+                              onPress={() =>
+                                void saveWorkflows(
+                                  workflows.map((item) =>
+                                    item.id === workflow.id
+                                      ? { ...item, enabled: item.enabled === false }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            >
+                              <Text className="text-sm text-foreground-muted">
+                                {t(
+                                  workflow.enabled === false
+                                    ? "settings.agents.enableWorkflow"
+                                    : "settings.agents.disableWorkflow",
+                                )}
+                              </Text>
+                            </Pressable>
                             <Pressable
                               accessibilityRole="button"
                               accessibilityLabel={t("settings.agents.duplicateNamed", {

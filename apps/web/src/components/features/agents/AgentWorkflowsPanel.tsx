@@ -7,10 +7,16 @@ import {
   ArrowUpIcon,
   CopyPlusIcon,
   MessageSquareIcon,
+  PowerIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import type { AgentProfile, AgentWorkflow, AgentWorkflowStep } from "@lmcstools/core";
+import {
+  resolveAgentWorkflowStepLaunchability,
+  type AgentProfile,
+  type AgentWorkflow,
+  type AgentWorkflowStep,
+} from "@lmcstools/core";
 import { randomUUID } from "../../../lib/utils";
 import { Button } from "../../ui/button";
 import {
@@ -201,10 +207,42 @@ export function AgentWorkflowsPanel({
                   <p className="mt-2 text-xs text-muted-foreground">
                     {t("agents.manual")} · {t("agents.stepCount", { count: workflow.steps.length })}
                   </p>
+                  {workflow.enabled === false ? (
+                    <p className="mt-1 text-xs text-muted-foreground">{t("agents.disabled")}</p>
+                  ) : null}
                 </button>
                 <div className="flex shrink-0">
                   {!showArchived ? (
                     <>
+                      <Button
+                        aria-pressed={workflow.enabled !== false}
+                        aria-label={t(
+                          workflow.enabled === false
+                            ? "agents.enableWorkflowNamed"
+                            : "agents.disableWorkflowNamed",
+                          { name: workflow.name },
+                        )}
+                        title={t(
+                          workflow.enabled === false
+                            ? "agents.enableWorkflowNamed"
+                            : "agents.disableWorkflowNamed",
+                          { name: workflow.name },
+                        )}
+                        size="icon-sm"
+                        variant="ghost"
+                        disabled={disabled}
+                        onClick={() =>
+                          onChange(
+                            workflows.map((item) =>
+                              item.id === workflow.id
+                                ? { ...item, enabled: item.enabled === false }
+                                : item,
+                            ),
+                          )
+                        }
+                      >
+                        <PowerIcon />
+                      </Button>
                       <Button
                         aria-label={t("agents.duplicateNamed", { name: workflow.name })}
                         size="icon-sm"
@@ -252,6 +290,11 @@ export function AgentWorkflowsPanel({
               <ol className="mt-3 space-y-1 border-l border-border pl-3 text-xs text-muted-foreground">
                 {workflow.steps.map((step) => {
                   const agent = agents.find((item) => item.id === step.agentProfileId);
+                  const launchability = resolveAgentWorkflowStepLaunchability({
+                    workflow,
+                    step,
+                    agentProfiles: agents,
+                  });
                   return (
                     <li key={step.id} className="flex items-center justify-between gap-2">
                       <span className="min-w-0 flex-1">
@@ -266,11 +309,13 @@ export function AgentWorkflowsPanel({
                         ) : null}
                       </span>
                       <Button
+                        aria-label={t("agents.openWorkflowStep", {
+                          step: step.name,
+                          agent: agent?.name ?? t("agents.unavailableAgent"),
+                        })}
                         size="xs"
                         variant="ghost"
-                        disabled={
-                          disabled || !agent || Boolean(agent.archivedAt) || !step.task.trim()
-                        }
+                        disabled={disabled || launchability.status !== "ready"}
                         onClick={() => onOpenStep?.(step.agentProfileId, step.task)}
                       >
                         <MessageSquareIcon />

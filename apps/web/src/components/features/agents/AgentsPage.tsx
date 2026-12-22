@@ -378,8 +378,11 @@ export function AgentsPage() {
             }}
           />
         ) : section === "runs" ? (
-          <div className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">
-            {t("agents.runsUnavailable")}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border p-6">
+            <p className="text-sm text-muted-foreground">{t("agents.runsUnavailable")}</p>
+            <Button size="sm" variant="outline" onClick={() => setSection("workflows")}>
+              {t("agents.openWorkflows")}
+            </Button>
           </div>
         ) : (
           <>
