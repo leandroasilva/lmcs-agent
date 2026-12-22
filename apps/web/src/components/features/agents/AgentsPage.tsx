@@ -88,6 +88,8 @@ export function AgentsPage() {
   const allAgents = settings.agentProfiles;
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(DEFAULT_AGENT_WORKSPACE_ID);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [workspaceNameDraft, setWorkspaceNameDraft] = useState("");
+  const [pendingDeleteWorkspaceId, setPendingDeleteWorkspaceId] = useState<string | null>(null);
   const available = usePrimarySettingsAvailable();
   const updateSettings = useUpdatePrimarySettings();
   const openNewThread = useNewThreadHandler();
@@ -267,6 +269,11 @@ export function AgentsPage() {
       workspaceId: agent.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID,
     });
     setSelectedWorkspaceId(agent.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID);
+    setWorkspaceNameDraft(
+      workspaceOptions.find(
+        (workspace) => workspace.id === (agent.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID),
+      )?.name ?? t("agents.defaultWorkspace"),
+    );
   };
 
   const createAgentWorkspace = () => {
@@ -275,11 +282,60 @@ export function AgentsPage() {
     const workspace: AgentWorkspace = { id: randomUUID(), name, description: "" };
     updateSettings({ agentWorkspaces: [...settings.agentWorkspaces, workspace] });
     setSelectedWorkspaceId(workspace.id);
+    setWorkspaceNameDraft(workspace.name);
     setSelectedAgentId(null);
     setNewWorkspaceName("");
     setDraft({ ...EMPTY_DRAFT, workspaceId: workspace.id });
     setEditingId(null);
     setSection("agents");
+  };
+
+  const renameAgentWorkspace = () => {
+    const name = workspaceNameDraft.trim();
+    if (!name || importing || activeWorkspaceId === DEFAULT_AGENT_WORKSPACE_ID) return;
+    updateSettings({
+      agentWorkspaces: settings.agentWorkspaces.map((workspace) =>
+        workspace.id === activeWorkspaceId ? { ...workspace, name: name.slice(0, 120) } : workspace,
+      ),
+    });
+  };
+
+  const deleteAgentWorkspace = () => {
+    const workspaceId = pendingDeleteWorkspaceId;
+    if (!workspaceId || workspaceId === DEFAULT_AGENT_WORKSPACE_ID || importing) return;
+    const defaultWorkspace =
+      settings.agentWorkspaces.find((workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID) ??
+      ({
+        id: DEFAULT_AGENT_WORKSPACE_ID,
+        name: t("agents.defaultWorkspace"),
+        description: "",
+      } satisfies AgentWorkspace);
+    updateSettings({
+      agentWorkspaces: [
+        ...settings.agentWorkspaces.filter((workspace) => workspace.id !== workspaceId),
+        ...(settings.agentWorkspaces.some(
+          (workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID,
+        )
+          ? []
+          : [defaultWorkspace]),
+      ],
+      agentProfiles: allAgents.map((agent) =>
+        agent.workspaceId === workspaceId
+          ? { ...agent, workspaceId: DEFAULT_AGENT_WORKSPACE_ID }
+          : agent,
+      ),
+      agentWorkflows: settings.agentWorkflows.map((workflow) =>
+        workflow.workspaceId === workspaceId
+          ? { ...workflow, workspaceId: DEFAULT_AGENT_WORKSPACE_ID }
+          : workflow,
+      ),
+    });
+    setSelectedWorkspaceId(DEFAULT_AGENT_WORKSPACE_ID);
+    setWorkspaceNameDraft(t("agents.defaultWorkspace"));
+    setSelectedAgentId(null);
+    setEditingId(null);
+    setDraft({ ...EMPTY_DRAFT, workspaceId: DEFAULT_AGENT_WORKSPACE_ID });
+    setPendingDeleteWorkspaceId(null);
   };
 
   const duplicate = (agent: AgentProfileType) => {
@@ -414,6 +470,9 @@ export function AgentsPage() {
               onValueChange={(value) => {
                 if (!value) return;
                 setSelectedWorkspaceId(value);
+                setWorkspaceNameDraft(
+                  workspaceOptions.find((workspace) => workspace.id === value)?.name ?? "",
+                );
                 setEditingId(null);
                 setSelectedAgentId(null);
                 setDraft({ ...EMPTY_DRAFT, workspaceId: value });
@@ -448,6 +507,35 @@ export function AgentsPage() {
             <PlusIcon />
             {t("agents.createWorkspace")}
           </Button>
+          {activeWorkspaceId !== DEFAULT_AGENT_WORKSPACE_ID ? (
+            <>
+              <label className="min-w-48 flex-1 space-y-1 text-sm">
+                {t("agents.workspaceName")}
+                <Input
+                  maxLength={120}
+                  value={workspaceNameDraft}
+                  onChange={(event) => setWorkspaceNameDraft(event.target.value)}
+                />
+              </label>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={importing || !workspaceNameDraft.trim()}
+                onClick={renameAgentWorkspace}
+              >
+                {t("agents.renameWorkspace")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={importing}
+                onClick={() => setPendingDeleteWorkspaceId(activeWorkspaceId)}
+              >
+                <Trash2Icon />
+                {t("agents.removeWorkspace")}
+              </Button>
+            </>
+          ) : null}
         </div>
         <fieldset className="flex flex-wrap gap-2" aria-label={t("agents.sections")}>
           <Button
@@ -931,6 +1019,33 @@ export function AgentsPage() {
           </>
         )}
       </WorkspacePageContainer>
+      <AlertDialog
+        open={pendingDeleteWorkspaceId !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeleteWorkspaceId(null);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("agents.removeWorkspaceTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("agents.removeWorkspaceDescription", {
+                name:
+                  workspaceOptions.find((workspace) => workspace.id === pendingDeleteWorkspaceId)
+                    ?.name ?? "",
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("agents.cancel")}
+            </AlertDialogClose>
+            <Button variant="destructive" disabled={importing} onClick={deleteAgentWorkspace}>
+              {t("agents.removeWorkspace")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
       <AlertDialog
         open={pendingDeleteAgent !== null}
         onOpenChange={(open) => {

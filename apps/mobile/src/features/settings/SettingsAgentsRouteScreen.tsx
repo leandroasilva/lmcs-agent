@@ -78,6 +78,7 @@ export function SettingsAgentsRouteScreen() {
   const [transferPending, setTransferPending] = useState(false);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(DEFAULT_AGENT_WORKSPACE_ID);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [workspaceNameDraft, setWorkspaceNameDraft] = useState("");
   const workspaceOptions: AgentWorkspace[] = [
     ...(!agentWorkspaces.some((workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID)
       ? [
@@ -90,15 +91,7 @@ export function SettingsAgentsRouteScreen() {
       : []),
     ...agentWorkspaces,
   ];
-  const workspaceHasUnassignedItems =
-    profiles.some((profile) => !profile.workspaceId) ||
-    (target?.settings.agentWorkflows ?? []).some((workflow) => !workflow.workspaceId);
-  const visibleWorkspaceOptions = workspaceOptions.filter(
-    (workspace) =>
-      workspace.id !== DEFAULT_AGENT_WORKSPACE_ID ||
-      workspaceHasUnassignedItems ||
-      workspaceOptions.length === 1,
-  );
+  const visibleWorkspaceOptions = workspaceOptions;
   const activeWorkspaceId = visibleWorkspaceOptions.some(
     (workspace) => workspace.id === selectedWorkspaceId,
   )
@@ -439,6 +432,7 @@ export function SettingsAgentsRouteScreen() {
       });
       if (result._tag === "Success") {
         setSelectedWorkspaceId(workspace.id);
+        setWorkspaceNameDraft(workspace.name);
         setDraft({ ...emptyDraft, workspaceId: workspace.id });
         setEditingId(null);
         setNewWorkspaceName("");
@@ -450,6 +444,95 @@ export function SettingsAgentsRouteScreen() {
     } finally {
       setPending(false);
     }
+  };
+
+  const saveWorkspaceSettings = async (patch: {
+    agentWorkspaces: readonly AgentWorkspace[];
+    agentProfiles: readonly AgentProfileType[];
+    agentWorkflows: readonly AgentWorkflow[];
+  }) => {
+    if (!target || pending) return false;
+    setPending(true);
+    try {
+      const result = await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: { patch },
+      });
+      if (result._tag === "Success") return true;
+      Alert.alert(t("settings.agents.workspaces"), t("settings.agents.workspaceSaveFailed"));
+      return false;
+    } catch {
+      Alert.alert(t("settings.agents.workspaces"), t("settings.agents.workspaceSaveFailed"));
+      return false;
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const renameAgentWorkspace = async () => {
+    if (activeWorkspaceId === DEFAULT_AGENT_WORKSPACE_ID || !workspaceNameDraft.trim()) return;
+    await saveWorkspaceSettings({
+      agentWorkspaces: agentWorkspaces.map((workspace) =>
+        workspace.id === activeWorkspaceId
+          ? { ...workspace, name: workspaceNameDraft.trim().slice(0, 120) }
+          : workspace,
+      ),
+      agentProfiles: profiles,
+      agentWorkflows: workflows,
+    });
+  };
+
+  const removeAgentWorkspace = () => {
+    if (!target || activeWorkspaceId === DEFAULT_AGENT_WORKSPACE_ID) return;
+    const removedId = activeWorkspaceId;
+    Alert.alert(
+      t("settings.agents.removeWorkspaceTitle"),
+      t("settings.agents.removeWorkspaceDescription", {
+        name: workspaceOptions.find((workspace) => workspace.id === removedId)?.name ?? "",
+      }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("settings.agents.removeWorkspace"),
+          style: "destructive",
+          onPress: () => {
+            const defaultWorkspace = agentWorkspaces.find(
+              (workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID,
+            ) ?? {
+              id: DEFAULT_AGENT_WORKSPACE_ID,
+              name: t("settings.agents.defaultWorkspace"),
+              description: "",
+            };
+            void saveWorkspaceSettings({
+              agentWorkspaces: [
+                ...agentWorkspaces.filter((workspace) => workspace.id !== removedId),
+                ...(agentWorkspaces.some((workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID)
+                  ? []
+                  : [defaultWorkspace]),
+              ],
+              agentProfiles: profiles.map((profile) =>
+                profile.workspaceId === removedId
+                  ? { ...profile, workspaceId: DEFAULT_AGENT_WORKSPACE_ID }
+                  : profile,
+              ),
+              agentWorkflows: workflows.map((workflow) =>
+                workflow.workspaceId === removedId
+                  ? { ...workflow, workspaceId: DEFAULT_AGENT_WORKSPACE_ID }
+                  : workflow,
+              ),
+            }).then((saved) => {
+              if (!saved) return;
+              setSelectedWorkspaceId(DEFAULT_AGENT_WORKSPACE_ID);
+              setWorkspaceNameDraft(t("settings.agents.defaultWorkspace"));
+              setEditingId(null);
+              setEditingWorkflowId(null);
+              setDraft({ ...emptyDraft, workspaceId: DEFAULT_AGENT_WORKSPACE_ID });
+              setWorkflowDraft({ name: "", description: "", steps: [] });
+            });
+          },
+        },
+      ],
+    );
   };
 
   const updateProfile = async (profile: AgentProfileType) => {
@@ -553,6 +636,7 @@ export function SettingsAgentsRouteScreen() {
                       accessibilityState={{ selected: workspace.id === activeWorkspaceId }}
                       onPress={() => {
                         setSelectedWorkspaceId(workspace.id);
+                        setWorkspaceNameDraft(workspace.name);
                         setEditingId(null);
                         setEditingWorkflowId(null);
                         setDraft({ ...emptyDraft, workspaceId: workspace.id });
@@ -584,6 +668,39 @@ export function SettingsAgentsRouteScreen() {
                     </Text>
                   </Pressable>
                 </View>
+                {activeWorkspaceId !== DEFAULT_AGENT_WORKSPACE_ID ? (
+                  <View className="gap-2 border-t border-border pt-3">
+                    <TextInput
+                      accessibilityLabel={t("settings.agents.workspaceName")}
+                      value={workspaceNameDraft}
+                      onChangeText={setWorkspaceNameDraft}
+                      maxLength={120}
+                      className="rounded-lg border border-border px-3 py-2 text-foreground"
+                    />
+                    <View className="flex-row gap-2">
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={pending || !workspaceNameDraft.trim()}
+                        onPress={() => void renameAgentWorkspace()}
+                        className="rounded-full bg-accent px-4 py-2"
+                      >
+                        <Text className="text-sm text-accent-foreground">
+                          {t("settings.agents.renameWorkspace")}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={pending}
+                        onPress={removeAgentWorkspace}
+                        className="rounded-full bg-card px-4 py-2"
+                      >
+                        <Text className="text-sm text-foreground">
+                          {t("settings.agents.removeWorkspace")}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
               </View>
               <View className="flex-row gap-3">
                 <Pressable
