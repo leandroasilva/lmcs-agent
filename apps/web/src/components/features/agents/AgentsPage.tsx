@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useRef } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   ArchiveIcon,
@@ -7,6 +8,7 @@ import {
   BotIcon,
   CopyPlusIcon,
   MessageSquareIcon,
+  PencilIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -16,9 +18,9 @@ import {
   useUpdatePrimarySettings,
 } from "~/hooks/useSettings";
 import {
+  type AgentWorkspace,
   AgentConfigurationExport,
   ProviderInstanceId,
-  ProjectId,
   type AgentProfile as AgentProfileType,
 } from "@lmcstools/core";
 import {
@@ -32,7 +34,7 @@ import {
   sortProviderInstanceEntries,
 } from "../../../providerInstances";
 import { primaryServerProvidersAtom } from "../../../state/server";
-import { useProjects } from "../../../state/entities";
+import { useProjects, useThreadShells } from "../../../state/entities";
 import { usePrimaryEnvironmentId } from "../../../state/environments";
 import { useAtomValue } from "@effect/atom-react";
 import { Button } from "../../ui/button";
@@ -54,23 +56,25 @@ import { WorkspacePageHeader } from "../../layout/WorkspacePageHeader";
 import { toastManager } from "../../ui/toast";
 import { AgentWorkflowsPanel } from "./AgentWorkflowsPanel";
 import { AgentWorkflowRunsPanel } from "./AgentWorkflowRunsPanel";
-import { scopeProjectRef } from "@lmcstools/client/environment";
+import { scopeProjectRef, scopeThreadRef } from "@lmcstools/client/environment";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { createModelSelection } from "@lmcstools/core/model";
+import { buildThreadRouteParams } from "../../../threadRoutes";
 
 type AgentDraft = Pick<AgentProfileType, "name" | "description" | "instructions"> & {
   model: string;
   providerInstanceId: string;
-  projectId: string;
+  workspaceId: string;
 };
+const DEFAULT_AGENT_WORKSPACE_ID = "agent-workspace-default";
 const EMPTY_DRAFT: AgentDraft = {
   name: "",
   description: "",
   instructions: "",
   model: "",
   providerInstanceId: "",
-  projectId: "",
+  workspaceId: DEFAULT_AGENT_WORKSPACE_ID,
 };
 
 function restoreAgent(agent: AgentProfileType): AgentProfileType {
@@ -81,10 +85,14 @@ function restoreAgent(agent: AgentProfileType): AgentProfileType {
 export function AgentsPage() {
   const { t } = useTranslation();
   const settings = usePrimarySettings();
-  const agents = settings.agentProfiles;
+  const allAgents = settings.agentProfiles;
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(DEFAULT_AGENT_WORKSPACE_ID);
+  const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const available = usePrimarySettingsAvailable();
   const updateSettings = useUpdatePrimarySettings();
   const openNewThread = useNewThreadHandler();
+  const navigate = useNavigate();
+  const threadShells = useThreadShells();
   const serverProviders = useAtomValue(primaryServerProvidersAtom);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const defaultProjects = useProjects().filter(
@@ -99,18 +107,60 @@ export function AgentsPage() {
   );
   const [draft, setDraft] = useState<AgentDraft>(EMPTY_DRAFT);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [pendingDeleteAgent, setPendingDeleteAgent] = useState<AgentProfileType | null>(null);
   const [launchingAgentId, setLaunchingAgentId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [section, setSection] = useState<"agents" | "workflows" | "runs">("agents");
   const importInputRef = useRef<HTMLInputElement>(null);
+  const workspaceOptions: AgentWorkspace[] = [
+    ...(!settings.agentWorkspaces.some((workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID)
+      ? [{ id: DEFAULT_AGENT_WORKSPACE_ID, name: t("agents.defaultWorkspace"), description: "" }]
+      : []),
+    ...settings.agentWorkspaces,
+  ];
+  const visibleWorkspaceOptions = workspaceOptions;
+  const activeWorkspaceId = visibleWorkspaceOptions.some(
+    (workspace) => workspace.id === selectedWorkspaceId,
+  )
+    ? selectedWorkspaceId
+    : (visibleWorkspaceOptions[0]?.id ?? DEFAULT_AGENT_WORKSPACE_ID);
+  const agents = allAgents.filter(
+    (agent) => (agent.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID) === activeWorkspaceId,
+  );
+  const workflows = settings.agentWorkflows.filter(
+    (workflow) => (workflow.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID) === activeWorkspaceId,
+  );
   const visibleAgents = agents.filter((agent) => Boolean(agent.archivedAt) === showArchived);
+  const selectedAgent = agents.find((agent) => agent.id === selectedAgentId && !agent.archivedAt);
 
-  const openAgentChat = async (agent: AgentProfileType, initialPrompt?: string) => {
-    const project = agent.projectId
-      ? defaultProjects.find((candidate) => candidate.id === agent.projectId)
-      : defaultProjects[0];
+  const openAgentChat = async (
+    agent: AgentProfileType,
+    initialPrompt?: string,
+    forceNew = false,
+  ) => {
+    const existingThread =
+      !forceNew && !initialPrompt
+        ? threadShells
+            .filter(
+              (thread) =>
+                thread.environmentId === primaryEnvironmentId &&
+                thread.agentProfileId === agent.id &&
+                !thread.archivedAt,
+            )
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+        : undefined;
+    if (existingThread) {
+      await navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(
+          scopeThreadRef(existingThread.environmentId, existingThread.id),
+        ),
+      });
+      return;
+    }
+    const project = defaultProjects[0];
     if (!project) {
       toastManager.add({
         type: "warning",
@@ -181,7 +231,7 @@ export function AgentsPage() {
 
   const save = () => {
     if (importing) return;
-    const existing = editingId ? agents.find((agent) => agent.id === editingId) : undefined;
+    const existing = editingId ? allAgents.find((agent) => agent.id === editingId) : undefined;
     const { model: _model, projectId: _projectId, ...existingWithoutModel } = existing ?? {};
     const profile: AgentProfileType = {
       ...existingWithoutModel,
@@ -193,26 +243,43 @@ export function AgentsPage() {
         ? { providerInstanceId: ProviderInstanceId.make(draft.providerInstanceId) }
         : {}),
       ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
-      ...(draft.projectId ? { projectId: ProjectId.make(draft.projectId) } : {}),
+      workspaceId: draft.workspaceId,
     };
     const next = editingId
-      ? agents.map((agent) => (agent.id === editingId ? profile : agent))
-      : [...agents, profile];
+      ? allAgents.map((agent) => (agent.id === editingId ? profile : agent))
+      : [...allAgents, profile];
     updateSettings({ agentProfiles: next });
-    setDraft(EMPTY_DRAFT);
+    setSelectedWorkspaceId(draft.workspaceId);
+    setSelectedAgentId(profile.id);
+    setDraft({ ...EMPTY_DRAFT, workspaceId: draft.workspaceId });
     setEditingId(null);
   };
 
   const edit = (agent: AgentProfileType) => {
     setEditingId(agent.id);
+    setSelectedAgentId(agent.id);
     setDraft({
       name: agent.name,
       description: agent.description,
       instructions: agent.instructions,
       model: agent.model ?? "",
       providerInstanceId: agent.providerInstanceId ?? "",
-      projectId: agent.projectId ?? "",
+      workspaceId: agent.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID,
     });
+    setSelectedWorkspaceId(agent.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID);
+  };
+
+  const createAgentWorkspace = () => {
+    const name = newWorkspaceName.trim();
+    if (!name || importing) return;
+    const workspace: AgentWorkspace = { id: randomUUID(), name, description: "" };
+    updateSettings({ agentWorkspaces: [...settings.agentWorkspaces, workspace] });
+    setSelectedWorkspaceId(workspace.id);
+    setSelectedAgentId(null);
+    setNewWorkspaceName("");
+    setDraft({ ...EMPTY_DRAFT, workspaceId: workspace.id });
+    setEditingId(null);
+    setSection("agents");
   };
 
   const duplicate = (agent: AgentProfileType) => {
@@ -223,7 +290,7 @@ export function AgentsPage() {
       id: randomUUID(),
       name: `${agent.name} (${t("agents.copy")})`.slice(0, 120),
     };
-    updateSettings({ agentProfiles: [...agents, copy] });
+    updateSettings({ agentProfiles: [...allAgents, copy] });
     setShowArchived(false);
     edit(copy);
   };
@@ -248,7 +315,7 @@ export function AgentsPage() {
     if (importing) return;
     const agent = pendingDeleteAgent;
     if (!agent) return;
-    updateSettings({ agentProfiles: agents.filter((item) => item.id !== agent.id) });
+    updateSettings({ agentProfiles: allAgents.filter((item) => item.id !== agent.id) });
     if (editingId === agent.id) {
       setDraft(EMPTY_DRAFT);
       setEditingId(null);
@@ -259,7 +326,8 @@ export function AgentsPage() {
   const exportAgents = () => {
     const bundle: AgentConfigurationExport = {
       version: 1,
-      profiles: agents,
+      workspaces: settings.agentWorkspaces,
+      profiles: allAgents.map(({ projectId: _projectId, ...profile }) => profile),
       workflows: settings.agentWorkflows,
     };
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
@@ -285,14 +353,16 @@ export function AgentsPage() {
       const bundle = parseAgentConfigurationImport(
         JSON.parse(await file.text()) as unknown,
         {
-          profileIds: new Set(agents.map((agent) => agent.id)),
+          profileIds: new Set(allAgents.map((agent) => agent.id)),
           workflowIds: new Set(settings.agentWorkflows.map((workflow) => workflow.id)),
+          workspaceIds: new Set(settings.agentWorkspaces.map((workspace) => workspace.id)),
         },
         randomUUID,
         new Set(defaultProjects.map((project) => project.id)),
       );
       updateSettings({
-        agentProfiles: [...agents, ...bundle.profiles],
+        agentWorkspaces: [...settings.agentWorkspaces, ...(bundle.workspaces ?? [])],
+        agentProfiles: [...allAgents, ...bundle.profiles],
         agentWorkflows: [...settings.agentWorkflows, ...bundle.workflows],
       });
       toastManager.add({
@@ -336,6 +406,49 @@ export function AgentsPage() {
             </p>
           </div>
         </div>
+        <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border p-3">
+          <label className="min-w-48 flex-1 space-y-1 text-sm">
+            {t("agents.agentWorkspace")}
+            <Select
+              value={activeWorkspaceId}
+              onValueChange={(value) => {
+                if (!value) return;
+                setSelectedWorkspaceId(value);
+                setEditingId(null);
+                setSelectedAgentId(null);
+                setDraft({ ...EMPTY_DRAFT, workspaceId: value });
+              }}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder={t("agents.selectAgentWorkspace")} />
+              </SelectTrigger>
+              <SelectPopup>
+                {visibleWorkspaceOptions.map((workspace) => (
+                  <SelectItem key={workspace.id} value={workspace.id}>
+                    {workspace.name}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </label>
+          <label className="min-w-48 flex-1 space-y-1 text-sm">
+            {t("agents.newWorkspace")}
+            <Input
+              maxLength={120}
+              value={newWorkspaceName}
+              onChange={(event) => setNewWorkspaceName(event.target.value)}
+            />
+          </label>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={importing || newWorkspaceName.trim().length === 0}
+            onClick={createAgentWorkspace}
+          >
+            <PlusIcon />
+            {t("agents.createWorkspace")}
+          </Button>
+        </div>
         <fieldset className="flex flex-wrap gap-2" aria-label={t("agents.sections")}>
           <Button
             size="sm"
@@ -369,10 +482,25 @@ export function AgentsPage() {
           </p>
         ) : section === "workflows" ? (
           <AgentWorkflowsPanel
-            workflows={settings.agentWorkflows}
+            workflows={workflows}
             agents={agents}
+            workspaceOptions={visibleWorkspaceOptions}
+            workspaceId={activeWorkspaceId}
             disabled={importing}
-            onChange={(agentWorkflows) => updateSettings({ agentWorkflows })}
+            onChange={(agentWorkflows) =>
+              updateSettings({
+                agentWorkflows: [
+                  ...settings.agentWorkflows.filter(
+                    (workflow) =>
+                      (workflow.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID) !== activeWorkspaceId,
+                  ),
+                  ...agentWorkflows.map((workflow) => ({
+                    ...workflow,
+                    workspaceId: workflow.workspaceId ?? activeWorkspaceId,
+                  })),
+                ],
+              })
+            }
             onOpenStep={(agentProfileId, task) => {
               const agent = agents.find((item) => item.id === agentProfileId && !item.archivedAt);
               if (agent) void openAgentChat(agent, task);
@@ -380,13 +508,7 @@ export function AgentsPage() {
           />
         ) : section === "runs" ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border p-4">
-              <p className="text-sm text-muted-foreground">{t("agents.runsQueuedNotice")}</p>
-              <Button size="sm" variant="outline" onClick={() => setSection("workflows")}>
-                {t("agents.openWorkflows")}
-              </Button>
-            </div>
-            <AgentWorkflowRunsPanel projects={defaultProjects} />
+            <AgentWorkflowRunsPanel projects={defaultProjects} workflows={workflows} />
           </div>
         ) : (
           <>
@@ -395,7 +517,7 @@ export function AgentsPage() {
                 size="sm"
                 variant="outline"
                 onClick={exportAgents}
-                disabled={importing || agents.length === 0}
+                disabled={importing || allAgents.length === 0}
               >
                 {t("agents.exportAgents")}
               </Button>
@@ -455,12 +577,19 @@ export function AgentsPage() {
                   </div>
                 ) : (
                   visibleAgents.map((agent) => (
-                    <article key={agent.id} className="rounded-lg border border-border p-4">
+                    <article
+                      key={agent.id}
+                      className={`rounded-lg border p-4 ${selectedAgentId === agent.id ? "border-primary bg-muted/30" : "border-border"}`}
+                    >
                       <div className="flex items-start justify-between gap-3">
                         <button
                           className="min-w-0 text-left"
                           disabled={importing}
-                          onClick={() => edit(agent)}
+                          aria-pressed={selectedAgentId === agent.id}
+                          onClick={() => {
+                            setSelectedAgentId(agent.id);
+                            setEditingId(null);
+                          }}
                         >
                           <h2 className="font-medium">{agent.name}</h2>
                           {agent.description ? (
@@ -473,43 +602,39 @@ export function AgentsPage() {
                               {t("agents.modelSummary", { model: agent.model })}
                             </p>
                           ) : null}
-                          {agent.providerInstanceId || agent.projectId ? (
+                          {agent.providerInstanceId ? (
                             <p className="mt-1 text-xs text-muted-foreground">
-                              {agent.providerInstanceId
-                                ? t("agents.providerSummary", {
-                                    provider:
-                                      providerEntries.find(
-                                        (entry) => entry.instanceId === agent.providerInstanceId,
-                                      )?.displayName ?? agent.providerInstanceId,
-                                  })
-                                : null}
-                              {agent.providerInstanceId && agent.projectId ? " · " : null}
-                              {agent.projectId
-                                ? t("agents.projectSummary", {
-                                    project:
-                                      defaultProjects.find(
-                                        (project) => project.id === agent.projectId,
-                                      )?.title ?? t("agents.projectUnavailableLabel"),
-                                  })
-                                : null}
+                              {t("agents.providerSummary", {
+                                provider:
+                                  providerEntries.find(
+                                    (entry) => entry.instanceId === agent.providerInstanceId,
+                                  )?.displayName ?? agent.providerInstanceId,
+                              })}
                             </p>
                           ) : null}
                         </button>
                         {!showArchived ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={launchingAgentId !== null}
-                            aria-busy={launchingAgentId === agent.id}
-                            onClick={() => void openAgentChat(agent)}
-                          >
-                            <MessageSquareIcon />
-                            {t(
-                              launchingAgentId === agent.id
-                                ? "agents.openingChat"
-                                : "agents.openChat",
-                            )}
-                          </Button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <Button
+                              aria-label={t("agents.editAgentNamed", { name: agent.name })}
+                              size="icon-sm"
+                              variant="ghost"
+                              disabled={importing}
+                              onClick={() => edit(agent)}
+                            >
+                              <PencilIcon />
+                            </Button>
+                            <Button
+                              aria-label={t("agents.openChatNamed", { name: agent.name })}
+                              size="icon-sm"
+                              variant="outline"
+                              disabled={launchingAgentId !== null}
+                              aria-busy={launchingAgentId === agent.id}
+                              onClick={() => void openAgentChat(agent)}
+                            >
+                              <MessageSquareIcon />
+                            </Button>
+                          </div>
                         ) : null}
                         {showArchived ? (
                           <Button
@@ -519,7 +644,7 @@ export function AgentsPage() {
                             disabled={importing}
                             onClick={() =>
                               updateSettings({
-                                agentProfiles: agents.map((item) =>
+                                agentProfiles: allAgents.map((item) =>
                                   item.id === agent.id ? restoreAgent(item) : item,
                                 ),
                               })
@@ -535,14 +660,14 @@ export function AgentsPage() {
                             disabled={importing}
                             onClick={() => {
                               updateSettings({
-                                agentProfiles: agents.map((item) =>
+                                agentProfiles: allAgents.map((item) =>
                                   item.id === agent.id
                                     ? { ...item, archivedAt: new Date().toISOString() }
                                     : item,
                                 ),
                               });
                               if (editingId === agent.id) {
-                                setDraft(EMPTY_DRAFT);
+                                setDraft({ ...EMPTY_DRAFT, workspaceId: activeWorkspaceId });
                                 setEditingId(null);
                               }
                             }}
@@ -576,165 +701,230 @@ export function AgentsPage() {
                 )}
               </section>
 
-              <form
-                className="space-y-4 rounded-lg border border-border p-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (draft.name.trim() && draft.instructions.trim()) save();
-                }}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="font-medium">
-                    {t(editingId ? "agents.editAgent" : "agents.newAgent")}
-                  </h2>
-                  {editingId ? (
+              {!editingId && selectedAgent ? (
+                <section className="space-y-5 rounded-lg border border-border p-5">
+                  <div className="flex items-start gap-4">
+                    <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-muted text-lg font-semibold">
+                      {selectedAgent.name.trim().slice(0, 1).toLocaleUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-lg font-semibold">{selectedAgent.name}</h2>
+                      {selectedAgent.description ? (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {selectedAgent.description}
+                        </p>
+                      ) : null}
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {t("agents.workspaceMember", {
+                          workspace:
+                            workspaceOptions.find((item) => item.id === activeWorkspaceId)?.name ??
+                            t("agents.defaultWorkspace"),
+                        })}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedAgent.providerInstanceId ? (
+                      <span className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground">
+                        {t("agents.providerSummary", {
+                          provider:
+                            providerEntries.find(
+                              (entry) => entry.instanceId === selectedAgent.providerInstanceId,
+                            )?.displayName ?? selectedAgent.providerInstanceId,
+                        })}
+                      </span>
+                    ) : null}
+                    {selectedAgent.model ? (
+                      <span className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground">
+                        {t("agents.modelSummary", { model: selectedAgent.model })}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2 border-b border-border pb-4">
                     <Button
-                      type="button"
                       size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setDraft(EMPTY_DRAFT);
-                        setEditingId(null);
+                      disabled={launchingAgentId !== null}
+                      aria-busy={launchingAgentId === selectedAgent.id}
+                      onClick={() => void openAgentChat(selectedAgent)}
+                    >
+                      <MessageSquareIcon />
+                      {t(
+                        launchingAgentId === selectedAgent.id
+                          ? "agents.openingChat"
+                          : "agents.openChat",
+                      )}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => edit(selectedAgent)}>
+                      <PencilIcon />
+                      {t("agents.editAgent")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={launchingAgentId !== null}
+                      onClick={() => void openAgentChat(selectedAgent, undefined, true)}
+                    >
+                      <PlusIcon />
+                      {t("agents.newChat")}
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-medium">{t("agents.instructions")}</h3>
+                    <p className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-3 text-sm text-muted-foreground">
+                      {selectedAgent.instructions}
+                    </p>
+                  </div>
+                </section>
+              ) : (
+                <form
+                  className="space-y-4 rounded-lg border border-border p-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (draft.name.trim() && draft.instructions.trim()) save();
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="font-medium">
+                      {t(editingId ? "agents.editAgent" : "agents.newAgent")}
+                    </h2>
+                    {editingId ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setDraft({ ...EMPTY_DRAFT, workspaceId: activeWorkspaceId });
+                          setEditingId(null);
+                        }}
+                      >
+                        {t("agents.cancel")}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {agents.find((agent) => agent.id === editingId)?.archivedAt ? (
+                    <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+                      {t("agents.editingArchivedAgent")}
+                    </p>
+                  ) : null}
+                  <label htmlFor="agent-profile-name" className="block space-y-1.5 text-sm">
+                    {t("agents.name")}
+                    <Input
+                      id="agent-profile-name"
+                      required
+                      maxLength={120}
+                      value={draft.name}
+                      onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    />
+                  </label>
+                  <label htmlFor="agent-profile-description" className="block space-y-1.5 text-sm">
+                    {t("agents.descriptionLabel")}
+                    <Input
+                      id="agent-profile-description"
+                      maxLength={500}
+                      value={draft.description}
+                      onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+                    />
+                  </label>
+                  <label className="block space-y-1.5 text-sm">
+                    {t("agents.agentWorkspace")}
+                    <Select
+                      value={draft.workspaceId}
+                      onValueChange={(value) => {
+                        if (!value) return;
+                        setDraft({ ...draft, workspaceId: value });
                       }}
                     >
-                      {t("agents.cancel")}
-                    </Button>
-                  ) : null}
-                </div>
-                {agents.find((agent) => agent.id === editingId)?.archivedAt ? (
-                  <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
-                    {t("agents.editingArchivedAgent")}
-                  </p>
-                ) : null}
-                <label htmlFor="agent-profile-name" className="block space-y-1.5 text-sm">
-                  {t("agents.name")}
-                  <Input
-                    id="agent-profile-name"
-                    required
-                    maxLength={120}
-                    value={draft.name}
-                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                  />
-                </label>
-                <label htmlFor="agent-profile-description" className="block space-y-1.5 text-sm">
-                  {t("agents.descriptionLabel")}
-                  <Input
-                    id="agent-profile-description"
-                    maxLength={500}
-                    value={draft.description}
-                    onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                  />
-                </label>
-                <label className="block space-y-1.5 text-sm">
-                  {t("agents.defaultProject")}
-                  {defaultProjects.length > 0 ? (
-                    <Select
-                      value={draft.projectId || "__server_default__"}
-                      onValueChange={(value) =>
-                        setDraft({
-                          ...draft,
-                          projectId: value === "__server_default__" ? "" : (value ?? ""),
-                        })
-                      }
-                    >
                       <SelectTrigger>
-                        <SelectValue placeholder={t("agents.selectProject")} />
+                        <SelectValue placeholder={t("agents.selectAgentWorkspace")} />
                       </SelectTrigger>
                       <SelectPopup>
-                        <SelectItem value="__server_default__">
-                          {t("agents.noDefaultProject")}
-                        </SelectItem>
-                        {defaultProjects.map((project) => (
-                          <SelectItem key={project.id} value={project.id}>
-                            {project.title}
+                        {visibleWorkspaceOptions.map((workspace) => (
+                          <SelectItem key={workspace.id} value={workspace.id}>
+                            {workspace.name}
                           </SelectItem>
                         ))}
                       </SelectPopup>
                     </Select>
-                  ) : (
-                    <p className="rounded-md border border-border p-2 text-xs text-muted-foreground">
-                      {t("agents.noProjectAvailable")}
-                    </p>
-                  )}
-                </label>
-                <label htmlFor="agent-profile-instructions" className="block space-y-1.5 text-sm">
-                  {t("agents.instructions")}
-                  <Textarea
-                    id="agent-profile-instructions"
-                    required
-                    maxLength={32_000}
-                    value={draft.instructions}
-                    onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
-                  />
-                  <span className="text-xs text-muted-foreground">
-                    {t("agents.instructionsAppliedToChat")}
-                  </span>
-                </label>
-                <label className="block space-y-1.5 text-sm">
-                  {t("agents.provider")}
-                  {providerEntries.length > 0 ? (
-                    <Select
-                      value={draft.providerInstanceId}
-                      onValueChange={(value) =>
-                        setDraft({ ...draft, providerInstanceId: value ?? "", model: "" })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder={t("agents.selectProvider")} />
-                      </SelectTrigger>
-                      <SelectPopup>
-                        {providerEntries.map((entry) => (
-                          <SelectItem key={entry.instanceId} value={entry.instanceId}>
-                            {entry.displayName}
-                          </SelectItem>
-                        ))}
-                      </SelectPopup>
-                    </Select>
-                  ) : (
-                    <p className="rounded-md border border-border p-2 text-xs text-muted-foreground">
-                      {t("agents.configureProvider")}
-                    </p>
-                  )}
-                </label>
-                <label className="block space-y-1.5 text-sm">
-                  {t("agents.preferredModel")}
-                  {providerEntries.find((entry) => entry.instanceId === draft.providerInstanceId)
-                    ?.models.length ? (
-                    <Select
-                      value={draft.model}
-                      onValueChange={(value) => setDraft({ ...draft, model: value ?? "" })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder={t("agents.useDefaultModel")} />
-                      </SelectTrigger>
-                      <SelectPopup>
-                        {providerEntries
-                          .find((entry) => entry.instanceId === draft.providerInstanceId)!
-                          .models.map((model) => (
-                            <SelectItem key={model.slug} value={model.slug}>
-                              {model.name}
+                  </label>
+                  <label htmlFor="agent-profile-instructions" className="block space-y-1.5 text-sm">
+                    {t("agents.instructions")}
+                    <Textarea
+                      id="agent-profile-instructions"
+                      required
+                      maxLength={32_000}
+                      value={draft.instructions}
+                      onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      {t("agents.instructionsAppliedToChat")}
+                    </span>
+                  </label>
+                  <label className="block space-y-1.5 text-sm">
+                    {t("agents.provider")}
+                    {providerEntries.length > 0 ? (
+                      <Select
+                        value={draft.providerInstanceId}
+                        onValueChange={(value) =>
+                          setDraft({ ...draft, providerInstanceId: value ?? "", model: "" })
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder={t("agents.selectProvider")} />
+                        </SelectTrigger>
+                        <SelectPopup>
+                          {providerEntries.map((entry) => (
+                            <SelectItem key={entry.instanceId} value={entry.instanceId}>
+                              {entry.displayName}
                             </SelectItem>
                           ))}
-                      </SelectPopup>
-                    </Select>
-                  ) : (
-                    <Input
-                      maxLength={200}
-                      placeholder={t("agents.useProviderDefaultModel")}
-                      value={draft.model}
-                      onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                    />
-                  )}
-                </label>
-                <Button
-                  className="w-full"
-                  type="submit"
-                  disabled={importing || !draft.name.trim() || !draft.instructions.trim()}
-                >
-                  {editingId ? null : <PlusIcon />}
-                  {t(editingId ? "agents.saveChanges" : "agents.createAgent")}
-                </Button>
-              </form>
+                        </SelectPopup>
+                      </Select>
+                    ) : (
+                      <p className="rounded-md border border-border p-2 text-xs text-muted-foreground">
+                        {t("agents.configureProvider")}
+                      </p>
+                    )}
+                  </label>
+                  <label className="block space-y-1.5 text-sm">
+                    {t("agents.preferredModel")}
+                    {providerEntries.find((entry) => entry.instanceId === draft.providerInstanceId)
+                      ?.models.length ? (
+                      <Select
+                        value={draft.model}
+                        onValueChange={(value) => setDraft({ ...draft, model: value ?? "" })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder={t("agents.useDefaultModel")} />
+                        </SelectTrigger>
+                        <SelectPopup>
+                          {providerEntries
+                            .find((entry) => entry.instanceId === draft.providerInstanceId)!
+                            .models.map((model) => (
+                              <SelectItem key={model.slug} value={model.slug}>
+                                {model.name}
+                              </SelectItem>
+                            ))}
+                        </SelectPopup>
+                      </Select>
+                    ) : (
+                      <Input
+                        maxLength={200}
+                        placeholder={t("agents.useProviderDefaultModel")}
+                        value={draft.model}
+                        onChange={(event) => setDraft({ ...draft, model: event.target.value })}
+                      />
+                    )}
+                  </label>
+                  <Button
+                    className="w-full"
+                    type="submit"
+                    disabled={importing || !draft.name.trim() || !draft.instructions.trim()}
+                  >
+                    {editingId ? null : <PlusIcon />}
+                    {t(editingId ? "agents.saveChanges" : "agents.createAgent")}
+                  </Button>
+                </form>
+              )}
             </div>
           </>
         )}

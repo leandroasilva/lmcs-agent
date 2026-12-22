@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AgentWorkflowRunSummary, EnvironmentId, ProjectId } from "@lmcstools/core";
+import type {
+  AgentWorkflow,
+  AgentWorkflowRunSummary,
+  EnvironmentId,
+  ProjectId,
+} from "@lmcstools/core";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { projectEnvironment } from "~/state/projects";
+import { randomUUID } from "../../../lib/utils";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { Button } from "../../ui/button";
@@ -10,20 +17,27 @@ function WorkflowRunsForProject({
   environmentId,
   projectId,
   projectTitle,
+  workflows,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId;
   projectTitle: string;
+  workflows: readonly AgentWorkflow[];
 }) {
   const { t } = useTranslation();
   const queryRuns = useAtomQueryRunner(projectEnvironment.agentWorkflowRuns, {
     reportFailure: false,
   });
+  const startRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
+    reportFailure: false,
+  });
+  const [startingWorkflowId, setStartingWorkflowId] = useState<string | null>(null);
   const [runs, setRuns] = useState<AgentWorkflowRunSummary[]>([]);
   const [cursor, setCursor] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
 
   const loadPage = useCallback(
     async (afterSequence: number, replace: boolean) => {
@@ -54,13 +68,54 @@ function WorkflowRunsForProject({
     [environmentId, projectId, queryRuns, t],
   );
 
+  const startWorkflow = async (workflow: AgentWorkflow) => {
+    setStartingWorkflowId(workflow.id);
+    setStartError(null);
+    const result = await startRun({
+      environmentId,
+      input: { projectId, workflowId: workflow.id, runId: randomUUID() },
+    });
+    if (result._tag === "Success") {
+      await loadPage(0, true);
+    } else {
+      setStartError(
+        result._tag === "Failure"
+          ? formatEnvironmentQueryError(result.cause)
+          : t("agents.runStartFailedGeneric"),
+      );
+    }
+    setStartingWorkflowId(null);
+  };
+
   useEffect(() => {
     void loadPage(0, true);
   }, [loadPage]);
 
   return (
     <section className="space-y-2" aria-label={projectTitle}>
-      <h2 className="text-sm font-medium">{projectTitle}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-medium">{projectTitle}</h2>
+        {workflows
+          .filter((workflow) => !workflow.archivedAt && workflow.enabled !== false)
+          .map((workflow) => (
+            <Button
+              key={workflow.id}
+              size="xs"
+              variant="outline"
+              disabled={startingWorkflowId !== null}
+              onClick={() => void startWorkflow(workflow)}
+            >
+              {startingWorkflowId === workflow.id
+                ? t("agents.startingWorkflow")
+                : t("agents.runWorkflow", { name: workflow.name })}
+            </Button>
+          ))}
+      </div>
+      {startError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {t("agents.runsLoadFailed", { error: startError })}
+        </p>
+      ) : null}
       {loading && runs.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("agents.runsLoading")}</p>
       ) : error && runs.length === 0 ? (
@@ -142,12 +197,14 @@ function WorkflowRunsForProject({
 
 export function AgentWorkflowRunsPanel({
   projects,
+  workflows,
 }: {
   projects: ReadonlyArray<{
     readonly id: ProjectId;
     readonly environmentId: EnvironmentId;
     readonly title: string;
   }>;
+  workflows: readonly AgentWorkflow[];
 }) {
   const { t } = useTranslation();
 
@@ -163,6 +220,7 @@ export function AgentWorkflowRunsPanel({
           environmentId={project.environmentId}
           projectId={project.id}
           projectTitle={project.title}
+          workflows={workflows}
         />
       ))}
     </div>

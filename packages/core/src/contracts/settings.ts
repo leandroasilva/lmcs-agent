@@ -1205,6 +1205,14 @@ export const StorageCleanupSettings = Schema.Struct({
 });
 export type StorageCleanupSettings = typeof StorageCleanupSettings.Type;
 
+/** A user-created group for reusable profiles and workflows, independent of code projects. */
+export const AgentWorkspace = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  description: TrimmedString.check(Schema.isMaxLength(500)),
+});
+export type AgentWorkspace = typeof AgentWorkspace.Type;
+
 /** A reusable, server-owned agent configuration. Runtime state stays on threads. */
 export const AgentProfile = Schema.Struct({
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
@@ -1213,6 +1221,8 @@ export const AgentProfile = Schema.Struct({
   instructions: TrimmedNonEmptyString.check(Schema.isMaxLength(32_000)),
   providerInstanceId: Schema.optionalKey(ProviderInstanceId),
   model: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(200))),
+  workspaceId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  /** Legacy chat launch hint; agent definitions are no longer scoped to projects. */
   projectId: Schema.optionalKey(ProjectId),
   archivedAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
@@ -1226,7 +1236,7 @@ export const AgentWorkflowStep = Schema.Struct({
 });
 export type AgentWorkflowStep = typeof AgentWorkflowStep.Type;
 
-/** Manual workflow definition; run state belongs to the future execution store. */
+/** Manual workflow definition; durable run state is stored separately from editable settings. */
 export const AgentWorkflow = Schema.Struct({
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
@@ -1234,18 +1244,23 @@ export const AgentWorkflow = Schema.Struct({
   trigger: Schema.Literal("manual"),
   steps: Schema.Array(AgentWorkflowStep).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
   enabled: Schema.Boolean,
+  workspaceId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   archivedAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type AgentWorkflow = typeof AgentWorkflow.Type;
 
 export const AgentConfigurationExport = Schema.Struct({
   version: Schema.Literal(1),
+  workspaces: Schema.optionalKey(Schema.Array(AgentWorkspace)),
   profiles: Schema.Array(AgentProfile),
   workflows: Schema.Array(AgentWorkflow),
 });
 export type AgentConfigurationExport = typeof AgentConfigurationExport.Type;
 
 export const ServerSettings = Schema.Struct({
+  agentWorkspaces: Schema.Array(AgentWorkspace).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   agentProfiles: Schema.Array(AgentProfile).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   agentWorkflows: Schema.Array(AgentWorkflow).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1629,6 +1644,7 @@ const LocalLlmSettingsPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  agentWorkspaces: Schema.optionalKey(Schema.Array(AgentWorkspace)),
   agentProfiles: Schema.optionalKey(Schema.Array(AgentProfile)),
   agentWorkflows: Schema.optionalKey(Schema.Array(AgentWorkflow)),
   worktreeCleanup: Schema.optionalKey(

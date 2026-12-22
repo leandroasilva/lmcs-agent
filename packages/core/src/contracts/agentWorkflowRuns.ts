@@ -126,8 +126,7 @@ export type AgentWorkflowRunPreparation =
         | "workflow-archived"
         | "workflow-disabled"
         | "agent-unavailable"
-        | "agent-archived"
-        | "agent-project-mismatch";
+        | "agent-archived";
       readonly stepId?: string;
     };
 
@@ -148,9 +147,6 @@ export function prepareAgentWorkflowRun(input: {
     const agent = input.agentProfiles.find((profile) => profile.id === step.agentProfileId);
     if (!agent) return { ok: false, reason: "agent-unavailable", stepId: step.id };
     if (agent.archivedAt) return { ok: false, reason: "agent-archived", stepId: step.id };
-    if (agent.projectId && agent.projectId !== input.projectId) {
-      return { ok: false, reason: "agent-project-mismatch", stepId: step.id };
-    }
     steps.push({
       id: step.id,
       name: step.name,

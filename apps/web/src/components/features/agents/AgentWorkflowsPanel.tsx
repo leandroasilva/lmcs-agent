@@ -14,6 +14,7 @@ import {
 import {
   resolveAgentWorkflowStepLaunchability,
   type AgentProfile,
+  type AgentWorkspace,
   type AgentWorkflow,
   type AgentWorkflowStep,
 } from "@lmcstools/core";
@@ -32,7 +33,7 @@ import { Input } from "../../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { Textarea } from "../../ui/textarea";
 
-type WorkflowDraft = Pick<AgentWorkflow, "name" | "description" | "steps">;
+type WorkflowDraft = Pick<AgentWorkflow, "name" | "description" | "steps" | "workspaceId">;
 
 function makeStep(agentProfileId: string, name: string): AgentWorkflowStep {
   return { id: randomUUID(), name, agentProfileId, task: "" };
@@ -46,12 +47,16 @@ function restoreWorkflow(workflow: AgentWorkflow): AgentWorkflow {
 export function AgentWorkflowsPanel({
   workflows,
   agents,
+  workspaceOptions,
+  workspaceId,
   disabled = false,
   onChange,
   onOpenStep,
 }: {
   workflows: readonly AgentWorkflow[];
   agents: readonly AgentProfile[];
+  workspaceOptions: readonly AgentWorkspace[];
+  workspaceId: string;
   disabled?: boolean;
   onChange: (workflows: AgentWorkflow[]) => void;
   onOpenStep?: (agentProfileId: string, task: string) => void;
@@ -64,6 +69,7 @@ export function AgentWorkflowsPanel({
   const [draft, setDraft] = useState<WorkflowDraft>({
     name: "",
     description: "",
+    workspaceId,
     steps: activeAgents[0] ? [makeStep(activeAgents[0].id, t("agents.step"))] : [],
   });
   const visible = workflows.filter((workflow) => Boolean(workflow.archivedAt) === showArchived);
@@ -76,6 +82,7 @@ export function AgentWorkflowsPanel({
     setDraft({
       name: "",
       description: "",
+      workspaceId,
       steps: activeAgents[0] ? [makeStep(activeAgents[0].id, t("agents.step"))] : [],
     });
   };
@@ -85,6 +92,7 @@ export function AgentWorkflowsPanel({
     setDraft({
       name: workflow.name,
       description: workflow.description,
+      workspaceId: workflow.workspaceId ?? workspaceId,
       steps: [...workflow.steps],
     });
   };
@@ -123,6 +131,7 @@ export function AgentWorkflowsPanel({
       description: draft.description.trim(),
       trigger: "manual",
       enabled: current?.enabled ?? true,
+      workspaceId: draft.workspaceId,
       steps: draft.steps.map((step) => ({
         ...step,
         name: step.name.trim(),
@@ -163,7 +172,7 @@ export function AgentWorkflowsPanel({
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]">
       <section className="space-y-3" aria-label={t("agents.workflows")}>
         <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
-          {t("agents.workflowExecutionUnavailable")}
+          {t("agents.workflowSequentialExecution")}
         </div>
         <fieldset className="flex items-center gap-1" aria-label={t("agents.workflowFilter")}>
           <Button
@@ -287,8 +296,8 @@ export function AgentWorkflowsPanel({
                   </Button>
                 </div>
               </div>
-              <ol className="mt-3 space-y-1 border-l border-border pl-3 text-xs text-muted-foreground">
-                {workflow.steps.map((step) => {
+              <ol className="mt-3 space-y-2">
+                {workflow.steps.map((step, index) => {
                   const agent = agents.find((item) => item.id === step.agentProfileId);
                   const launchability = resolveAgentWorkflowStepLaunchability({
                     workflow,
@@ -296,31 +305,47 @@ export function AgentWorkflowsPanel({
                     agentProfiles: agents,
                   });
                   return (
-                    <li key={step.id} className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium text-foreground">
-                          {step.name} · {agent?.name ?? t("agents.unavailableAgent")}
-                          {agent?.archivedAt ? ` (${t("agents.archivedSuffix")})` : null}
-                        </span>
-                        {step.task.trim() ? (
-                          <span className="mt-1 block line-clamp-2 text-muted-foreground">
-                            {step.task}
-                          </span>
-                        ) : null}
-                      </span>
-                      <Button
-                        aria-label={t("agents.openWorkflowStep", {
-                          step: step.name,
-                          agent: agent?.name ?? t("agents.unavailableAgent"),
-                        })}
-                        size="xs"
-                        variant="ghost"
-                        disabled={disabled || launchability.status !== "ready"}
-                        onClick={() => onOpenStep?.(step.agentProfileId, step.task)}
+                    <li key={step.id} className="relative flex items-start gap-3">
+                      <span
+                        aria-hidden="true"
+                        className="grid size-6 shrink-0 place-items-center rounded-full border border-border bg-background text-[11px] font-medium text-muted-foreground"
                       >
-                        <MessageSquareIcon />
-                        {t("agents.openStepInChat")}
-                      </Button>
+                        {index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1 pt-0.5 text-xs text-muted-foreground">
+                        <span className="mb-1 block text-[10px] uppercase tracking-wide">
+                          {t("agents.workflowStepPosition", {
+                            current: index + 1,
+                            total: workflow.steps.length,
+                          })}
+                        </span>
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-foreground">
+                              {step.name} · {agent?.name ?? t("agents.unavailableAgent")}
+                              {agent?.archivedAt ? ` (${t("agents.archivedSuffix")})` : null}
+                            </span>
+                            {step.task.trim() ? (
+                              <span className="mt-1 block line-clamp-2 text-muted-foreground">
+                                {step.task}
+                              </span>
+                            ) : null}
+                          </span>
+                          <Button
+                            aria-label={t("agents.openWorkflowStep", {
+                              step: step.name,
+                              agent: agent?.name ?? t("agents.unavailableAgent"),
+                            })}
+                            size="xs"
+                            variant="ghost"
+                            disabled={disabled || launchability.status !== "ready"}
+                            onClick={() => onOpenStep?.(step.agentProfileId, step.task)}
+                          >
+                            <MessageSquareIcon />
+                            {t("agents.openStepInChat")}
+                          </Button>
+                        </span>
+                      </span>
                     </li>
                   );
                 })}
@@ -376,6 +401,24 @@ export function AgentWorkflowsPanel({
                 value={draft.description}
                 onChange={(event) => setDraft({ ...draft, description: event.target.value })}
               />
+            </label>
+            <label className="block space-y-1.5 text-sm">
+              {t("agents.agentWorkspace")}
+              <Select
+                value={draft.workspaceId}
+                onValueChange={(value) => value && setDraft({ ...draft, workspaceId: value })}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder={t("agents.selectAgentWorkspace")} />
+                </SelectTrigger>
+                <SelectPopup>
+                  {workspaceOptions.map((workspace) => (
+                    <SelectItem key={workspace.id} value={workspace.id}>
+                      {workspace.name}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
             </label>
             <div className="space-y-3">
               {draft.steps.map((step, index) => (

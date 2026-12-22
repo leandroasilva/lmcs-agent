@@ -4,6 +4,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   MessageId,
   ThreadId,
+  type OrchestrationThread,
   applyAgentWorkflowRunEvent,
   type OrchestrationEvent,
 } from "@lmcstools/core";
@@ -15,20 +16,24 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import type * as PlatformError from "effect/PlatformError";
+import type * as Scope from "effect/Scope";
 
 import { makeDrainableWorker } from "@lmcstools/core/DrainableWorker";
 import { OrchestrationEngineService } from "./Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "./Services/ProjectionSnapshotQuery.ts";
+import type { OrchestrationDispatchError } from "./Errors.ts";
+import type { ProjectionRepositoryError } from "../persistence/Errors.ts";
 
 export interface AgentWorkflowRunReactorShape {
-  readonly start: () => Effect.Effect<void>;
+  readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   readonly drain: Effect.Effect<void>;
 }
 
 export class AgentWorkflowRunReactor extends Context.Service<
   AgentWorkflowRunReactor,
   AgentWorkflowRunReactorShape
->()("lmcs/orchestration/Services/AgentWorkflowRunReactor") {}
+>()("lmcs/orchestration/AgentWorkflowRunReactor") {}
 
 const isTerminal = (run: AgentWorkflowRun) =>
   run.status === "succeeded" || run.status === "failed" || run.status === "cancelled";
@@ -41,7 +46,14 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
   const snapshots = yield* ProjectionSnapshotQuery;
   const crypto = yield* Crypto.Crypto;
   const currentRuns = new Map<string, AgentWorkflowRun>();
-  const queuedRunIds = new Set<string>();
+  type WorkItem =
+    | { readonly type: "run"; readonly run: AgentWorkflowRun }
+    | {
+        readonly type: "thread.settled";
+        readonly event: Extract<OrchestrationEvent, { type: "thread.settled" }>;
+      };
+  let offerWork: ((item: WorkItem) => Effect.Effect<void>) | null = null;
+  const offer = (item: WorkItem) => offerWork?.(item) ?? Effect.void;
 
   const timestamp = Effect.map(DateTime.now, DateTime.formatIso);
   const persist = (run: AgentWorkflowRun) =>
@@ -102,23 +114,24 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
   const ensureThreadAndTurn = (run: AgentWorkflowRun, index: number) =>
     Effect.gen(function* () {
       const step = run.steps[index];
-      if (!step) return;
+      if (!step) return Option.none<AgentWorkflowRun>();
       if (!step.threadId || !step.startedAt) {
         yield* failStep(run, step.id, "The workflow step has no durable thread identity.");
-        return;
+        return Option.none<AgentWorkflowRun>();
       }
       const modelSelection = yield* modelSelectionFor(run, index);
       if (Option.isNone(modelSelection)) {
         yield* failStep(run, step.id, "No provider and model are available for this agent.");
-        return;
+        return Option.none<AgentWorkflowRun>();
       }
-      const existingThread = yield* snapshots.getThreadShellById(step.threadId);
+      const threadId = ThreadId.make(step.threadId);
+      const existingThread = yield* snapshots.getThreadShellById(threadId);
       if (Option.isNone(existingThread)) {
         const title = `${run.workflowName}: ${step.name}`.slice(0, 120);
         yield* engine.dispatch({
           type: "thread.create",
           commandId: CommandId.make(`workflow-run:${run.id}:${step.id}:create`),
-          threadId: step.threadId,
+          threadId,
           projectId: run.projectId,
           title,
           modelSelection: modelSelection.value,
@@ -132,19 +145,19 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         });
       }
 
-      const threadDetail = yield* snapshots.getThreadDetailSnapshot(step.threadId);
+      const threadDetail = yield* snapshots.getThreadDetailSnapshot(threadId);
       if (Option.isNone(threadDetail)) {
         yield* failStep(run, step.id, "The workflow step thread could not be loaded.");
-        return;
+        return Option.none<AgentWorkflowRun>();
       }
       const thread = threadDetail.value.thread;
       if (thread.latestTurn) {
         if (thread.latestTurn.state === "completed" || thread.latestTurn.state === "error") {
-          yield* finishStepFromThread(run, index, thread);
+          return yield* finishStepFromThread(run, index, thread);
         } else if (thread.latestTurn.state === "interrupted") {
           yield* failStep(run, step.id, "The workflow step turn was interrupted.");
         }
-        return;
+        return Option.none<AgentWorkflowRun>();
       }
 
       const previousOutput = index > 0 ? run.steps[index - 1]?.output : undefined;
@@ -154,7 +167,7 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       yield* engine.dispatch({
         type: "thread.turn.start",
         commandId: CommandId.make(`workflow-run:${run.id}:${step.id}:turn`),
-        threadId: step.threadId,
+        threadId,
         message: {
           messageId: MessageId.make(`workflow-run:${run.id}:${step.id}:message`),
           role: "user",
@@ -167,23 +180,24 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         titleSeed: `${run.workflowName}: ${step.name}`.slice(0, 120),
         createdAt: step.startedAt,
       });
+      return Option.none<AgentWorkflowRun>();
     });
 
   const processRun = (inputRun: AgentWorkflowRun) =>
     Effect.gen(function* () {
       let run = currentRuns.get(inputRun.id) ?? inputRun;
       currentRuns.set(run.id, run);
-      if (isTerminal(run)) return;
+      if (isTerminal(run)) return Option.none<AgentWorkflowRun>();
       if (run.status === "queued") {
         const at = yield* timestamp;
         const started = yield* transition(run, { type: "run.started", at });
-        if (Option.isNone(started)) return;
+        if (Option.isNone(started)) return Option.none<AgentWorkflowRun>();
         run = started.value;
       }
-      if (run.currentStepIndex === null) return;
+      if (run.currentStepIndex === null) return Option.none<AgentWorkflowRun>();
       const index = run.currentStepIndex;
       const step = run.steps[index];
-      if (!step) return;
+      if (!step) return Option.none<AgentWorkflowRun>();
       if (step.status === "pending") {
         const at = yield* timestamp;
         const started = yield* transition(run, {
@@ -192,23 +206,27 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
           threadId: threadIdForStep(run.id, step.id),
           at,
         });
-        if (Option.isNone(started)) return;
+        if (Option.isNone(started)) return Option.none<AgentWorkflowRun>();
         run = started.value;
       }
-      yield* ensureThreadAndTurn(run, index);
+      return yield* ensureThreadAndTurn(run, index);
     });
 
   const finishStepFromThread = (
     run: AgentWorkflowRun,
     index: number,
-    thread: AgentWorkflowRun extends never ? never : import("@lmcstools/core").OrchestrationThread,
-  ) =>
+    thread: OrchestrationThread,
+  ): Effect.Effect<
+    Option.Option<AgentWorkflowRun>,
+    ProjectionRepositoryError | OrchestrationDispatchError | PlatformError.PlatformError,
+    never
+  > =>
     Effect.gen(function* () {
       const step = run.steps[index];
-      if (!step) return;
+      if (!step) return Option.none<AgentWorkflowRun>();
       if (thread.latestTurn?.state === "error") {
         yield* failStep(run, step.id, "The provider reported an error in this workflow step.");
-        return;
+        return Option.none<AgentWorkflowRun>();
       }
       const assistantMessage = thread.messages.find(
         (message) => message.id === thread.latestTurn?.assistantMessageId,
@@ -220,7 +238,7 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         ...(assistantMessage ? { output: assistantMessage.text.slice(0, 32_000) } : {}),
         at,
       });
-      if (Option.isSome(next)) yield* processRun(next.value);
+      return next;
     });
 
   const processThreadSettled = (event: Extract<OrchestrationEvent, { type: "thread.settled" }>) =>
@@ -231,29 +249,36 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         const step = run.steps[index];
         if (step?.threadId !== event.payload.threadId) continue;
         const detail = yield* snapshots.getThreadDetailSnapshot(event.payload.threadId);
-        if (Option.isSome(detail)) yield* finishStepFromThread(run, index, detail.value.thread);
+        if (Option.isSome(detail)) {
+          const next = yield* finishStepFromThread(run, index, detail.value.thread);
+          if (Option.isSome(next)) yield* offer({ type: "run", run: next.value });
+        }
         return;
       }
     });
 
-  const worker = yield* makeDrainableWorker((event: OrchestrationEvent) =>
+  const enqueueRun = (run: AgentWorkflowRun) => offer({ type: "run", run });
+
+  const worker = yield* makeDrainableWorker((item: WorkItem) =>
     Effect.gen(function* () {
-      if (event.type === "agent.workflow-run.created") {
-        yield* processRun(event.payload);
-      } else if (event.type === "thread.settled") {
-        yield* processThreadSettled(event);
+      if (item.type === "run") {
+        const next = yield* processRun(item.run);
+        if (Option.isSome(next)) yield* offer({ type: "run", run: next.value });
+      } else {
+        yield* processThreadSettled(item.event);
       }
     }).pipe(
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.interrupt
           : Effect.logError("workflow run worker failed", {
-              eventType: event.type,
+              eventType: item.type,
               cause: Cause.pretty(cause),
             }),
       ),
     ),
   );
+  offerWork = worker.enqueue;
 
   const recover = Effect.gen(function* () {
     const projects = yield* snapshots.getProjectShells();
@@ -284,20 +309,9 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       }
       for (const run of latest.values()) {
         if (isTerminal(run)) continue;
-        currentRuns.set(run.id, run);
-        yield* worker.enqueue({
-          type: "agent.workflow-run.created",
-          sequence: 0,
-          eventId: EventId.make(`workflow-run-recovery:${run.id}`),
-          aggregateKind: "project",
-          aggregateId: run.projectId,
-          occurredAt: run.updatedAt,
-          commandId: null,
-          causationEventId: null,
-          correlationId: null,
-          metadata: {},
-          payload: run,
-        } as const);
+        const latestKnown = currentRuns.get(run.id) ?? run;
+        currentRuns.set(run.id, latestKnown);
+        yield* enqueueRun(latestKnown);
       }
     }
   });
@@ -305,21 +319,39 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
   const processDomainEvent = (event: OrchestrationEvent) => {
     if (event.type === "agent.workflow-run.created") {
       currentRuns.set(event.payload.id, event.payload);
-      return worker.enqueue(event);
+      return enqueueRun(event.payload);
     }
     if (event.type === "agent.workflow-run.updated") {
       currentRuns.set(event.payload.id, event.payload);
       return Effect.void;
     }
-    if (event.type === "thread.settled") return worker.enqueue(event);
+    if (event.type === "thread.settled") {
+      return offer({ type: "thread.settled", event });
+    }
     return Effect.void;
   };
 
   const start: AgentWorkflowRunReactorShape["start"] = Effect.fn("startAgentWorkflowRuns")(
     function* () {
       const events = yield* engine.subscribeDomainEvents;
-      yield* Effect.forkScoped(Stream.runForEach(events, processDomainEvent));
-      yield* recover;
+      yield* Effect.forkScoped(
+        Stream.runForEach(events, processDomainEvent).pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logError("workflow run event subscription failed", {
+                  cause: Cause.pretty(cause),
+                }),
+          ),
+        ),
+      );
+      yield* recover.pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logError("workflow run recovery failed", { cause: Cause.pretty(cause) }),
+        ),
+      );
     },
   );
 

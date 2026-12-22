@@ -4,13 +4,10 @@ import { useNavigation } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import {
-  ProjectId,
-  ProviderInstanceId,
-  resolveAgentWorkflowStepLaunchability,
-} from "@lmcstools/core";
+import { ProviderInstanceId, resolveAgentWorkflowStepLaunchability } from "@lmcstools/core";
 import type {
   AgentProfile as AgentProfileType,
+  AgentWorkspace,
   AgentWorkflow,
   AgentWorkflowStep,
 } from "@lmcstools/core";
@@ -36,7 +33,7 @@ type Draft = {
   instructions: string;
   providerInstanceId: string;
   model: string;
-  projectId: string;
+  workspaceId: string;
 };
 type WorkflowDraft = {
   name: string;
@@ -49,8 +46,9 @@ const emptyDraft: Draft = {
   instructions: "",
   providerInstanceId: "",
   model: "",
-  projectId: "",
+  workspaceId: "agent-workspace-default",
 };
+const DEFAULT_AGENT_WORKSPACE_ID = "agent-workspace-default";
 
 export function SettingsAgentsRouteScreen() {
   const { t } = useTranslation();
@@ -59,6 +57,7 @@ export function SettingsAgentsRouteScreen() {
   const targets = resolveMobileSettingsTargets(selectedTargets, null);
   const target = targets.length === 1 ? targets[0] : null;
   const profiles = target?.settings.agentProfiles ?? [];
+  const agentWorkspaces = target?.settings.agentWorkspaces ?? [];
   const defaultProjects = useProjects().filter(
     (project) => project.environmentId === target?.environment.environmentId,
   );
@@ -77,7 +76,38 @@ export function SettingsAgentsRouteScreen() {
   });
   const [pending, setPending] = useState(false);
   const [transferPending, setTransferPending] = useState(false);
-  const activeProfiles = profiles.filter((profile) => !profile.archivedAt);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(DEFAULT_AGENT_WORKSPACE_ID);
+  const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const workspaceOptions: AgentWorkspace[] = [
+    ...(!agentWorkspaces.some((workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID)
+      ? [
+          {
+            id: DEFAULT_AGENT_WORKSPACE_ID,
+            name: t("settings.agents.defaultWorkspace"),
+            description: "",
+          },
+        ]
+      : []),
+    ...agentWorkspaces,
+  ];
+  const workspaceHasUnassignedItems =
+    profiles.some((profile) => !profile.workspaceId) ||
+    (target?.settings.agentWorkflows ?? []).some((workflow) => !workflow.workspaceId);
+  const visibleWorkspaceOptions = workspaceOptions.filter(
+    (workspace) =>
+      workspace.id !== DEFAULT_AGENT_WORKSPACE_ID ||
+      workspaceHasUnassignedItems ||
+      workspaceOptions.length === 1,
+  );
+  const activeWorkspaceId = visibleWorkspaceOptions.some(
+    (workspace) => workspace.id === selectedWorkspaceId,
+  )
+    ? selectedWorkspaceId
+    : (visibleWorkspaceOptions[0]?.id ?? DEFAULT_AGENT_WORKSPACE_ID);
+  const workspaceProfiles = profiles.filter(
+    (profile) => (profile.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID) === activeWorkspaceId,
+  );
+  const activeProfiles = workspaceProfiles.filter((profile) => !profile.archivedAt);
   const providerOptions = (target?.environment.serverConfig.providers ?? []).filter(
     (provider) =>
       provider.enabled &&
@@ -98,13 +128,6 @@ export function SettingsAgentsRouteScreen() {
           })
         : null,
       profile.model ? t("settings.agents.modelSummary", { model: profile.model }) : null,
-      profile.projectId
-        ? t("settings.agents.projectSummary", {
-            name:
-              defaultProjects.find((project) => project.id === profile.projectId)?.title ??
-              t("settings.agents.projectUnavailableLabel"),
-          })
-        : null,
     ]
       .filter((value): value is string => value !== null)
       .join(" · ");
@@ -112,20 +135,16 @@ export function SettingsAgentsRouteScreen() {
     profiles.map((profile) => [profile.id, profileContextSummary(profile)]),
   );
   const workflows = target?.settings.agentWorkflows ?? [];
-  const activeWorkflows = workflows.filter((workflow) => !workflow.archivedAt);
+  const workspaceWorkflows = workflows.filter(
+    (workflow) => (workflow.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID) === activeWorkspaceId,
+  );
+  const activeWorkflows = workspaceWorkflows.filter((workflow) => !workflow.archivedAt);
 
   const openProfileChat = (profile: AgentProfileType, initialPrompt?: string) => {
     if (!target) return;
-    const project = profile.projectId
-      ? defaultProjects.find((candidate) => candidate.id === profile.projectId)
-      : defaultProjects[0];
+    const project = defaultProjects[0];
     if (!project) {
-      Alert.alert(
-        t("settings.agents.startChat"),
-        profile.projectId
-          ? t("settings.agents.profileProjectUnavailable")
-          : t("settings.agents.noProject"),
-      );
+      Alert.alert(t("settings.agents.startChat"), t("settings.agents.noProject"));
       return;
     }
     navigation.navigate("NewTaskSheet", {
@@ -151,7 +170,16 @@ export function SettingsAgentsRouteScreen() {
       const uri = `${cacheDirectory}lmcs-agent-config.json`;
       await FileSystem.writeAsStringAsync(
         uri,
-        JSON.stringify({ version: 1, profiles, workflows }, null, 2),
+        JSON.stringify(
+          {
+            version: 1,
+            workspaces: agentWorkspaces,
+            profiles: profiles.map(({ projectId: _projectId, ...profile }) => profile),
+            workflows,
+          },
+          null,
+          2,
+        ),
         { encoding: FileSystem.EncodingType.UTF8 },
       );
       if (await Sharing.isAvailableAsync()) {
@@ -193,6 +221,7 @@ export function SettingsAgentsRouteScreen() {
         {
           profileIds: new Set(profiles.map((profile) => profile.id)),
           workflowIds: new Set(workflows.map((workflow) => workflow.id)),
+          workspaceIds: new Set(agentWorkspaces.map((workspace) => workspace.id)),
         },
         uuidv4,
         new Set(defaultProjects.map((project) => project.id)),
@@ -201,6 +230,7 @@ export function SettingsAgentsRouteScreen() {
         environmentId: target.environment.environmentId,
         input: {
           patch: {
+            agentWorkspaces: [...agentWorkspaces, ...(bundle.workspaces ?? [])],
             agentProfiles: [...profiles, ...bundle.profiles],
             agentWorkflows: [...workflows, ...bundle.workflows],
           },
@@ -307,6 +337,7 @@ export function SettingsAgentsRouteScreen() {
       description: workflowDraft.description.trim(),
       trigger: "manual",
       enabled: existing?.enabled ?? true,
+      workspaceId: existing?.workspaceId ?? activeWorkspaceId,
       steps: workflowDraft.steps.map((step, index) => ({
         id: step.id || uuidv4(),
         name: step.name.trim() || `${t("settings.agents.step")} ${index + 1}`,
@@ -332,13 +363,14 @@ export function SettingsAgentsRouteScreen() {
 
   const edit = (profile: AgentProfileType) => {
     setEditingId(profile.id);
+    setSelectedWorkspaceId(profile.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID);
     setDraft({
       name: profile.name,
       description: profile.description,
       instructions: profile.instructions,
       providerInstanceId: profile.providerInstanceId ?? "",
       model: profile.model ?? "",
-      projectId: profile.projectId ?? "",
+      workspaceId: profile.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID,
     });
   };
 
@@ -380,14 +412,43 @@ export function SettingsAgentsRouteScreen() {
         ? { providerInstanceId: ProviderInstanceId.make(draft.providerInstanceId) }
         : {}),
       ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
-      ...(draft.projectId ? { projectId: ProjectId.make(draft.projectId) } : {}),
+      workspaceId: draft.workspaceId,
     };
     const next = editingId
       ? profiles.map((entry) => (entry.id === editingId ? profile : entry))
       : [...profiles, profile];
     if (await saveProfiles(next)) {
-      setDraft(emptyDraft);
+      setSelectedWorkspaceId(draft.workspaceId);
+      setDraft({ ...emptyDraft, workspaceId: draft.workspaceId });
       setEditingId(null);
+    }
+  };
+
+  const createAgentWorkspace = async () => {
+    if (!target || pending || !newWorkspaceName.trim()) return;
+    const workspace: AgentWorkspace = {
+      id: uuidv4(),
+      name: newWorkspaceName.trim().slice(0, 120),
+      description: "",
+    };
+    setPending(true);
+    try {
+      const result = await updateSettings({
+        environmentId: target.environment.environmentId,
+        input: { patch: { agentWorkspaces: [...agentWorkspaces, workspace] } },
+      });
+      if (result._tag === "Success") {
+        setSelectedWorkspaceId(workspace.id);
+        setDraft({ ...emptyDraft, workspaceId: workspace.id });
+        setEditingId(null);
+        setNewWorkspaceName("");
+      } else {
+        Alert.alert(t("settings.agents.workspaces"), t("settings.agents.workspaceSaveFailed"));
+      }
+    } catch {
+      Alert.alert(t("settings.agents.workspaces"), t("settings.agents.workspaceSaveFailed"));
+    } finally {
+      setPending(false);
     }
   };
 
@@ -480,6 +541,50 @@ export function SettingsAgentsRouteScreen() {
                   </Pressable>
                 ))}
               </View>
+              <View className="gap-2 rounded-xl border border-border bg-card p-4">
+                <Text className="text-sm text-foreground-muted">
+                  {t("settings.agents.agentWorkspace")}
+                </Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {visibleWorkspaceOptions.map((workspace) => (
+                    <Pressable
+                      key={workspace.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: workspace.id === activeWorkspaceId }}
+                      onPress={() => {
+                        setSelectedWorkspaceId(workspace.id);
+                        setEditingId(null);
+                        setEditingWorkflowId(null);
+                        setDraft({ ...emptyDraft, workspaceId: workspace.id });
+                        setWorkflowDraft({ name: "", description: "", steps: [] });
+                      }}
+                      className={`rounded-full px-3 py-2 ${workspace.id === activeWorkspaceId ? "bg-accent" : "bg-background"}`}
+                    >
+                      <Text className="text-sm text-foreground">{workspace.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View className="flex-row items-center gap-2">
+                  <TextInput
+                    accessibilityLabel={t("settings.agents.newWorkspace")}
+                    value={newWorkspaceName}
+                    onChangeText={setNewWorkspaceName}
+                    maxLength={120}
+                    placeholder={t("settings.agents.newWorkspace")}
+                    className="min-w-0 flex-1 rounded-lg border border-border px-3 py-2 text-foreground"
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={pending || !newWorkspaceName.trim()}
+                    onPress={() => void createAgentWorkspace()}
+                    className="rounded-full bg-accent px-4 py-2"
+                  >
+                    <Text className="text-sm text-accent-foreground">
+                      {t("settings.agents.createWorkspace")}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
               <View className="flex-row gap-3">
                 <Pressable
                   accessibilityRole="button"
@@ -533,7 +638,7 @@ export function SettingsAgentsRouteScreen() {
                     {activeWorkflows.length === 0 ? (
                       <Text className="p-4 text-sm text-foreground-muted">
                         {t(
-                          workflows.some((workflow) => workflow.archivedAt)
+                          workspaceWorkflows.some((workflow) => workflow.archivedAt)
                             ? "settings.agents.noActiveWorkflows"
                             : "settings.agents.noWorkflows",
                         )}
@@ -695,9 +800,9 @@ export function SettingsAgentsRouteScreen() {
                       ))
                     )}
                   </SettingsSection>
-                  {workflows.some((workflow) => workflow.archivedAt) ? (
+                  {workspaceWorkflows.some((workflow) => workflow.archivedAt) ? (
                     <SettingsSection title={t("settings.agents.archived")}>
-                      {workflows
+                      {workspaceWorkflows
                         .filter((workflow) => workflow.archivedAt)
                         .map((workflow) => {
                           const { archivedAt: _archivedAt, ...restored } = workflow;
@@ -878,7 +983,7 @@ export function SettingsAgentsRouteScreen() {
                                   {t("settings.agents.unavailableAgent")}
                                 </Text>
                               ) : null}
-                              {profiles
+                              {workspaceProfiles
                                 .filter(
                                   (profile) =>
                                     Boolean(profile.archivedAt) &&
@@ -1103,9 +1208,9 @@ export function SettingsAgentsRouteScreen() {
                   </SettingsSection>
                 </>
               )}
-              {profiles.some((profile) => profile.archivedAt) ? (
+              {workspaceProfiles.some((profile) => profile.archivedAt) ? (
                 <SettingsSection title={t("settings.agents.archived")}>
-                  {profiles
+                  {workspaceProfiles
                     .filter((profile) => profile.archivedAt)
                     .map((profile) => {
                       const { archivedAt: _archivedAt, ...restored } = profile;
@@ -1182,37 +1287,21 @@ export function SettingsAgentsRouteScreen() {
                   onChangeText={(description) => setDraft({ ...draft, description })}
                 />
                 <Text className="px-4 pt-2 text-sm text-foreground-muted">
-                  {t("settings.agents.defaultProject")}
+                  {t("settings.agents.agentWorkspace")}
                 </Text>
-                {defaultProjects.length > 0 ? (
-                  <View className="flex-row flex-wrap gap-2 px-4">
+                <View className="flex-row flex-wrap gap-2 px-4">
+                  {visibleWorkspaceOptions.map((workspace) => (
                     <Pressable
+                      key={workspace.id}
                       accessibilityRole="button"
-                      accessibilityState={{ selected: !draft.projectId }}
-                      onPress={() => setDraft({ ...draft, projectId: "" })}
-                      className={`rounded-full px-3 py-2 ${!draft.projectId ? "bg-accent" : "bg-card"}`}
+                      accessibilityState={{ selected: draft.workspaceId === workspace.id }}
+                      onPress={() => setDraft({ ...draft, workspaceId: workspace.id })}
+                      className={`rounded-full px-3 py-2 ${draft.workspaceId === workspace.id ? "bg-accent" : "bg-card"}`}
                     >
-                      <Text className="text-sm text-foreground">
-                        {t("settings.agents.noDefaultProject")}
-                      </Text>
+                      <Text className="text-sm text-foreground">{workspace.name}</Text>
                     </Pressable>
-                    {defaultProjects.map((project) => (
-                      <Pressable
-                        key={project.id}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: draft.projectId === project.id }}
-                        onPress={() => setDraft({ ...draft, projectId: project.id })}
-                        className={`rounded-full px-3 py-2 ${draft.projectId === project.id ? "bg-accent" : "bg-card"}`}
-                      >
-                        <Text className="text-sm text-foreground">{project.title}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : (
-                  <Text className="px-4 text-xs text-foreground-muted">
-                    {t("settings.agents.noProjectAvailable")}
-                  </Text>
-                )}
+                  ))}
+                </View>
                 <Field
                   label={t("settings.agents.instructions")}
                   value={draft.instructions}

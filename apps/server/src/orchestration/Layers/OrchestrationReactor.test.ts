@@ -9,6 +9,7 @@ import { CheckpointReactor } from "../Services/CheckpointReactor.ts";
 import { ProviderCommandReactor } from "../Services/ProviderCommandReactor.ts";
 import { ProviderRuntimeIngestionService } from "../Services/ProviderRuntimeIngestion.ts";
 import { ThreadDeletionReactor } from "../Services/ThreadDeletionReactor.ts";
+import { AgentWorkflowRunReactor } from "../AgentWorkflowRunReactor.ts";
 import * as ThreadSettlementReactor from "../ThreadSettlementReactor.ts";
 import * as PullRequestSyncReactor from "../PullRequestSyncReactor.ts";
 import * as ThreadPullRequestReactor from "../ThreadPullRequestReactor.ts";
@@ -36,6 +37,15 @@ describe("OrchestrationReactor", () => {
           Layer.succeed(StorageCleanup, {
             start: () => {
               started.push("storage-cleanup");
+              return Effect.void;
+            },
+            drain: Effect.void,
+          }),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(AgentWorkflowRunReactor, {
+            start: () => {
+              started.push("agent-workflow-run-reactor");
               return Effect.void;
             },
             drain: Effect.void,
@@ -131,6 +141,7 @@ describe("OrchestrationReactor", () => {
       "pull-request-sync-reactor",
       "agent-awareness-relay",
       "storage-cleanup",
+      "agent-workflow-run-reactor",
     ]);
 
     await Effect.runPromise(Scope.close(scope, Exit.void));
