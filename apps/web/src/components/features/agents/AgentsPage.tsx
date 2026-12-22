@@ -14,6 +14,7 @@ import {
   useUpdatePrimarySettings,
 } from "~/hooks/useSettings";
 import {
+  AgentConfigurationExport,
   ProviderInstanceId,
   AgentProfile,
   type AgentProfile as AgentProfileType,
@@ -120,11 +121,16 @@ export function AgentsPage() {
   };
 
   const exportAgents = () => {
-    const blob = new Blob([JSON.stringify(agents, null, 2)], { type: "application/json" });
+    const bundle: AgentConfigurationExport = {
+      version: 1,
+      profiles: agents,
+      workflows: settings.agentWorkflows,
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "lmcs-agents.json";
+    link.download = "lmcs-agent-config.json";
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -132,22 +138,48 @@ export function AgentsPage() {
   const importAgents = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const decoded = Schema.decodeUnknownSync(Schema.Array(AgentProfile))(
-        JSON.parse(await file.text()),
-      );
-      const ids = new Set(agents.map((agent) => agent.id));
-      const imported = decoded.map((agent) => {
-        const id = ids.has(agent.id) ? randomUUID() : agent.id;
-        ids.add(id);
+      const parsed: unknown = JSON.parse(await file.text());
+      const bundle = Array.isArray(parsed)
+        ? {
+            version: 1 as const,
+            profiles: Schema.decodeSync(Schema.Array(AgentProfile))(parsed),
+            workflows: [],
+          }
+        : Schema.decodeUnknownSync(AgentConfigurationExport)(parsed);
+      const usedProfileIds = new Set(agents.map((agent) => agent.id));
+      const profileIdMap = new Map<string, string>();
+      const importedProfiles = bundle.profiles.map((agent) => {
+        const id = usedProfileIds.has(agent.id) ? randomUUID() : agent.id;
+        usedProfileIds.add(id);
+        if (!profileIdMap.has(agent.id)) profileIdMap.set(agent.id, id);
         return { ...agent, id };
       });
-      updateSettings({ agentProfiles: [...agents, ...imported] });
-      toastManager.add({ type: "success", title: `Importados ${imported.length} agentes` });
+      const usedWorkflowIds = new Set(settings.agentWorkflows.map((workflow) => workflow.id));
+      const importedWorkflows = bundle.workflows.map((workflow) => {
+        const id = usedWorkflowIds.has(workflow.id) ? randomUUID() : workflow.id;
+        usedWorkflowIds.add(id);
+        return {
+          ...workflow,
+          id,
+          steps: workflow.steps.map((step) => ({
+            ...step,
+            agentProfileId: profileIdMap.get(step.agentProfileId) ?? step.agentProfileId,
+          })),
+        };
+      });
+      updateSettings({
+        agentProfiles: [...agents, ...importedProfiles],
+        agentWorkflows: [...settings.agentWorkflows, ...importedWorkflows],
+      });
+      toastManager.add({
+        type: "success",
+        title: `Importados ${importedProfiles.length} agentes e ${importedWorkflows.length} workflows`,
+      });
     } catch {
       toastManager.add({
         type: "warning",
         title: "Não foi possível importar",
-        description: "O arquivo precisa conter uma lista válida de perfis de agente do LMCS.",
+        description: "Use um backup JSON válido de agentes e workflows do LMCS.",
       });
     } finally {
       if (importInputRef.current) importInputRef.current.value = "";

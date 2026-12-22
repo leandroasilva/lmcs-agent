@@ -7,6 +7,7 @@ import {
   ClientSettingsPatch,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
+  AgentConfigurationExport,
   resolveProviderInstanceEnabled,
   ServerSettings,
   ServerSettingsPatch,
@@ -17,6 +18,7 @@ const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
+const decodeAgentConfigurationExport = Schema.decodeUnknownSync(AgentConfigurationExport);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
@@ -828,6 +830,19 @@ describe("ServerSettings.agentWorkflows", () => {
     ).toThrow();
     expect(() =>
       decodeServerSettingsPatch({ agentWorkflows: [{ ...base, trigger: "manual", steps: [] }] }),
+    ).toThrow();
+  });
+});
+
+describe("AgentConfigurationExport", () => {
+  it("accepts versioned bundles containing profiles and workflows", () => {
+    expect(decodeAgentConfigurationExport({ version: 1, profiles: [], workflows: [] })).toEqual({
+      version: 1,
+      profiles: [],
+      workflows: [],
+    });
+    expect(() =>
+      decodeAgentConfigurationExport({ version: 2, profiles: [], workflows: [] }),
     ).toThrow();
   });
 });

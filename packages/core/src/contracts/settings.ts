@@ -1238,6 +1238,13 @@ export const AgentWorkflow = Schema.Struct({
 });
 export type AgentWorkflow = typeof AgentWorkflow.Type;
 
+export const AgentConfigurationExport = Schema.Struct({
+  version: Schema.Literal(1),
+  profiles: Schema.Array(AgentProfile),
+  workflows: Schema.Array(AgentWorkflow),
+});
+export type AgentConfigurationExport = typeof AgentConfigurationExport.Type;
+
 export const ServerSettings = Schema.Struct({
   agentProfiles: Schema.Array(AgentProfile).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   agentWorkflows: Schema.Array(AgentWorkflow).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
