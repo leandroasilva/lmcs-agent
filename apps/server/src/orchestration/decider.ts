@@ -222,6 +222,14 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
   Crypto.Crypto
 > {
   switch (command.type) {
+    case "agent.workflow-run.start":
+    case "agent.workflow-run.retry":
+    case "agent.workflow-run.cancel":
+      return yield* new OrchestrationCommandInvariantError({
+        commandType: command.type,
+        detail: "Workflow launch commands must be resolved by the transport before dispatch.",
+      });
+
     case "agent.workflow-run.create": {
       yield* requireProject({
         readModel,

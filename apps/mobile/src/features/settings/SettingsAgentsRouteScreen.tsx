@@ -134,6 +134,12 @@ export function SettingsAgentsRouteScreen() {
   const startWorkflowRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
     reportFailure: false,
   });
+  const retryWorkflowRunCommand = useAtomCommand(projectEnvironment.retryAgentWorkflowRun, {
+    reportFailure: false,
+  });
+  const cancelWorkflowRunCommand = useAtomCommand(projectEnvironment.cancelAgentWorkflowRun, {
+    reportFailure: false,
+  });
   const workspaceOptions: AgentWorkspace[] = [
     ...(!agentWorkspaces.some((workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID)
       ? [
@@ -320,6 +326,35 @@ export function SettingsAgentsRouteScreen() {
       await loadRuns();
     } else {
       Alert.alert(t("settings.agents.runs"), t("settings.agents.runStartFailed"));
+    }
+    setStartingRunKey(null);
+  };
+
+  const retryWorkflowRun = async (projectId: ProjectId, run: AgentWorkflowRunSummary) => {
+    if (!target) return;
+    const key = `${projectId}:${run.workflowId}`;
+    setStartingRunKey(key);
+    const result = await retryWorkflowRunCommand({
+      environmentId: target.environment.environmentId,
+      input: { projectId, sourceRunId: run.id, runId: uuidv4() },
+    });
+    if (result._tag === "Success") {
+      await loadRuns();
+    } else {
+      Alert.alert(t("settings.agents.runs"), t("settings.agents.runStartFailed"));
+    }
+    setStartingRunKey(null);
+  };
+
+  const cancelWorkflowRun = async (projectId: ProjectId, run: AgentWorkflowRunSummary) => {
+    if (!target) return;
+    setStartingRunKey(`${projectId}:${run.workflowId}`);
+    const result = await cancelWorkflowRunCommand({
+      environmentId: target.environment.environmentId,
+      input: { projectId, runId: run.id },
+    });
+    if (result._tag !== "Success") {
+      Alert.alert(t("settings.agents.runs"), t("settings.agents.runCancelFailed"));
     }
     setStartingRunKey(null);
   };
@@ -1136,6 +1171,33 @@ export function SettingsAgentsRouteScreen() {
                                     ) : null}
                                   </View>
                                 ))}
+                                {run.status === "queued" || run.status === "running" ? (
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    disabled={startingRunKey !== null}
+                                    onPress={() => void cancelWorkflowRun(project.id, run)}
+                                    className="self-start rounded-full bg-card px-4 py-2"
+                                  >
+                                    <Text className="text-sm text-foreground">
+                                      {startingRunKey === `${project.id}:${run.workflowId}`
+                                        ? t("settings.agents.cancellingRun")
+                                        : t("settings.agents.cancelRun")}
+                                    </Text>
+                                  </Pressable>
+                                ) : (
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    disabled={startingRunKey !== null}
+                                    onPress={() => void retryWorkflowRun(project.id, run)}
+                                    className="self-start rounded-full bg-card px-4 py-2"
+                                  >
+                                    <Text className="text-sm text-foreground">
+                                      {startingRunKey === `${project.id}:${run.workflowId}`
+                                        ? t("settings.agents.retryingRun")
+                                        : t("settings.agents.runAgain")}
+                                    </Text>
+                                  </Pressable>
+                                )}
                               </View>
                             ))
                           )}

@@ -41,6 +41,12 @@ function WorkflowRunsForProject({
   const startRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
     reportFailure: false,
   });
+  const retryRun = useAtomCommand(projectEnvironment.retryAgentWorkflowRun, {
+    reportFailure: false,
+  });
+  const cancelRun = useAtomCommand(projectEnvironment.cancelAgentWorkflowRun, {
+    reportFailure: false,
+  });
   const [startingWorkflowId, setStartingWorkflowId] = useState<string | null>(null);
   const [runs, setRuns] = useState<AgentWorkflowRunSummary[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -106,6 +112,46 @@ function WorkflowRunsForProject({
     setStartingWorkflowId(null);
   };
 
+  const retryWorkflowRun = async (sourceRun: AgentWorkflowRunSummary) => {
+    setStartingWorkflowId(sourceRun.workflowId);
+    setStartError(null);
+    const result = await retryRun({
+      environmentId,
+      input: {
+        projectId,
+        sourceRunId: sourceRun.id,
+        runId: randomUUID(),
+      },
+    });
+    if (result._tag === "Success") {
+      await loadPage(cursor, false);
+    } else {
+      setStartError(
+        result._tag === "Failure"
+          ? formatEnvironmentQueryError(result.cause)
+          : t("agents.runStartFailedGeneric"),
+      );
+    }
+    setStartingWorkflowId(null);
+  };
+
+  const cancelWorkflowRun = async (run: AgentWorkflowRunSummary) => {
+    setStartingWorkflowId(run.workflowId);
+    setStartError(null);
+    const result = await cancelRun({
+      environmentId,
+      input: { projectId, runId: run.id },
+    });
+    if (result._tag !== "Success") {
+      setStartError(
+        result._tag === "Failure"
+          ? formatEnvironmentQueryError(result.cause)
+          : t("agents.runCancelFailed"),
+      );
+    }
+    setStartingWorkflowId(null);
+  };
+
   useEffect(() => {
     void loadPage(0, true);
   }, [loadPage]);
@@ -151,7 +197,7 @@ function WorkflowRunsForProject({
       </div>
       {startError ? (
         <p role="alert" className="text-sm text-destructive">
-          {t("agents.runsLoadFailed", { error: startError })}
+          {startError}
         </p>
       ) : null}
       {loading && runs.length === 0 ? (
@@ -203,6 +249,29 @@ function WorkflowRunsForProject({
                     {new Date(run.createdAt).toLocaleString()}
                   </time>
                 </div>
+                {run.status === "queued" || run.status === "running" ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={startingWorkflowId !== null}
+                    onClick={() => void cancelWorkflowRun(run)}
+                  >
+                    {startingWorkflowId === run.workflowId
+                      ? t("agents.cancellingRun")
+                      : t("agents.cancelRun")}
+                  </Button>
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={startingWorkflowId !== null}
+                    onClick={() => void retryWorkflowRun(run)}
+                  >
+                    {startingWorkflowId === run.workflowId
+                      ? t("agents.retryingRun")
+                      : t("agents.runAgain")}
+                  </Button>
+                )}
                 <ol className="mt-3 space-y-1 border-l border-border pl-3">
                   {run.steps.map((step) => (
                     <li key={step.id} className="text-xs">

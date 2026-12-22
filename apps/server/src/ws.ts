@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import {
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
   type AgentWorkflowRun,
+  applyAgentWorkflowRunEvent,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   type AuthEnvironmentScope,
@@ -30,6 +31,7 @@ import {
   type DiscoveredLocalServerList,
   EventId,
   prepareAgentWorkflowRun,
+  retryAgentWorkflowRun,
   summarizeAgentWorkflowRun,
   type EditorId,
   type FileManagerRevealKind,
@@ -1818,6 +1820,36 @@ const makeWsRpcLayer = (
           .refreshStatus(cwd)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
+      const readLatestWorkflowRun = (projectId: ProjectId, runId: string) =>
+        Effect.gen(function* () {
+          const headSequence = yield* orchestrationEngine.latestSequence;
+          let cursor = 0;
+          let latestRun: AgentWorkflowRun | undefined;
+          while (cursor < headSequence) {
+            const page = yield* Stream.runCollect(
+              orchestrationEngine.readProjectEvents({
+                projectId,
+                fromSequenceExclusive: cursor,
+                toSequenceInclusive: headSequence,
+                limit: 500,
+              }),
+            );
+            for (const event of page) {
+              if (
+                (event.type === "agent.workflow-run.created" ||
+                  event.type === "agent.workflow-run.updated") &&
+                event.payload.id === runId
+              ) {
+                latestRun = event.payload;
+              }
+            }
+            const lastSequence = page.at(-1)?.sequence;
+            if (lastSequence === undefined || page.length < 500) break;
+            cursor = lastSequence;
+          }
+          return latestRun;
+        });
+
       return WsRpcGroup.of({
         [ORCHESTRATION_WS_METHODS.getAgentWorkflowRuns]: (input) =>
           observeRpcEffect(
@@ -1931,6 +1963,94 @@ const makeWsRpcLayer = (
                   projectId: startCommand.projectId,
                   run: prepared.run,
                   createdAt: startCommand.createdAt,
+                };
+              } else if (normalizedCommand.type === "agent.workflow-run.retry") {
+                const retryCommand = normalizedCommand;
+                const sourceRun = yield* readLatestWorkflowRun(
+                  retryCommand.projectId,
+                  retryCommand.sourceRunId,
+                ).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestrationDispatchCommandError({
+                        message: "Could not load the workflow run to retry.",
+                        cause,
+                      }),
+                  ),
+                );
+                if (!sourceRun || sourceRun.projectId !== retryCommand.projectId) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "The workflow run to retry could not be found in this project.",
+                  });
+                }
+                if (sourceRun.status === "queued" || sourceRun.status === "running") {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "A workflow run can only be retried after it has finished.",
+                  });
+                }
+                const retryRun = retryAgentWorkflowRun(sourceRun, {
+                  id: retryCommand.runId,
+                  createdAt: retryCommand.createdAt,
+                });
+                normalizedCommand = {
+                  type: "agent.workflow-run.create",
+                  commandId: retryCommand.commandId,
+                  projectId: retryCommand.projectId,
+                  run: retryRun,
+                  createdAt: retryCommand.createdAt,
+                };
+              } else if (normalizedCommand.type === "agent.workflow-run.cancel") {
+                const cancelCommand = normalizedCommand;
+                const run = yield* readLatestWorkflowRun(
+                  cancelCommand.projectId,
+                  cancelCommand.runId,
+                ).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestrationDispatchCommandError({
+                        message: "Could not load the workflow run to cancel.",
+                        cause,
+                      }),
+                  ),
+                );
+                if (!run || run.projectId !== cancelCommand.projectId) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "The workflow run to cancel could not be found in this project.",
+                  });
+                }
+                const cancellation = applyAgentWorkflowRunEvent(run, {
+                  type: "run.cancelled",
+                  at: cancelCommand.createdAt,
+                });
+                if (!cancellation.ok) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "This workflow run has already finished.",
+                  });
+                }
+                const currentStep =
+                  run.currentStepIndex === null ? undefined : run.steps[run.currentStepIndex];
+                if (currentStep?.threadId) {
+                  const threadId = ThreadId.make(currentStep.threadId);
+                  const detail = yield* projectionSnapshotQuery.getThreadDetailSnapshot(threadId);
+                  if (
+                    Option.isSome(detail) &&
+                    detail.value.thread.latestTurn?.state === "running"
+                  ) {
+                    yield* orchestrationEngine.dispatch({
+                      type: "thread.turn.interrupt",
+                      commandId: CommandId.make(`${cancelCommand.commandId}:interrupt`),
+                      threadId,
+                      turnId: detail.value.thread.latestTurn.turnId,
+                      createdAt: cancelCommand.createdAt,
+                    });
+                  }
+                }
+                normalizedCommand = {
+                  type: "agent.workflow-run.update",
+                  commandId: cancelCommand.commandId,
+                  projectId: cancelCommand.projectId,
+                  run: cancellation.run,
+                  createdAt: cancelCommand.createdAt,
                 };
               }
               // Archive removes the thread from the client, so this transport

@@ -114,6 +114,33 @@ export function summarizeAgentWorkflowRun(run: AgentWorkflowRun): AgentWorkflowR
   };
 }
 
+/** Create a clean run from a persisted snapshot, preserving the original step configuration. */
+export function retryAgentWorkflowRun(
+  source: AgentWorkflowRun,
+  input: { readonly id: string; readonly createdAt: string },
+): AgentWorkflowRun {
+  return {
+    id: input.id,
+    projectId: source.projectId,
+    workflowId: source.workflowId,
+    workflowName: source.workflowName,
+    status: "queued",
+    currentStepIndex: 0,
+    steps: source.steps.map((step) => ({
+      id: step.id,
+      name: step.name,
+      agentProfileId: step.agentProfileId,
+      task: step.task,
+      agentInstructions: step.agentInstructions,
+      ...(step.providerInstanceId ? { providerInstanceId: step.providerInstanceId } : {}),
+      ...(step.model ? { model: step.model } : {}),
+      status: "pending",
+    })),
+    createdAt: input.createdAt,
+    updatedAt: input.createdAt,
+  };
+}
+
 export const AgentWorkflowRunEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("run.started"), at: IsoDateTime }),
   Schema.Struct({

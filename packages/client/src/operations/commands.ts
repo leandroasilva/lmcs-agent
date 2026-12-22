@@ -32,6 +32,8 @@ export type CreateProjectInput = CommandInput<"project.create">;
 export type UpdateProjectInput = CommandInput<"project.meta.update">;
 export type DeleteProjectInput = CommandInput<"project.delete">;
 export type StartAgentWorkflowRunInput = CommandInput<"agent.workflow-run.start">;
+export type RetryAgentWorkflowRunInput = CommandInput<"agent.workflow-run.retry">;
+export type CancelAgentWorkflowRunInput = CommandInput<"agent.workflow-run.cancel">;
 export type CreateThreadInput = CommandInput<"thread.create">;
 export type DeleteThreadInput = CommandInput<"thread.delete">;
 export type ArchiveThreadInput = CommandInput<"thread.archive">;
@@ -132,6 +134,28 @@ export const startAgentWorkflowRun: (input: StartAgentWorkflowRunInput) => Comma
     return yield* dispatch({
       ...input,
       type: "agent.workflow-run.start",
+      commandId: metadata.commandId,
+      createdAt: metadata.createdAt,
+    });
+  });
+
+export const retryAgentWorkflowRun: (input: RetryAgentWorkflowRunInput) => CommandEffect =
+  Effect.fn("EnvironmentCommands.retryAgentWorkflowRun")(function* (input) {
+    const metadata = yield* timestampedCommandMetadata(input);
+    return yield* dispatch({
+      ...input,
+      type: "agent.workflow-run.retry",
+      commandId: metadata.commandId,
+      createdAt: metadata.createdAt,
+    });
+  });
+
+export const cancelAgentWorkflowRun: (input: CancelAgentWorkflowRunInput) => CommandEffect =
+  Effect.fn("EnvironmentCommands.cancelAgentWorkflowRun")(function* (input) {
+    const metadata = yield* timestampedCommandMetadata(input);
+    return yield* dispatch({
+      ...input,
+      type: "agent.workflow-run.cancel",
       commandId: metadata.commandId,
       createdAt: metadata.createdAt,
     });
