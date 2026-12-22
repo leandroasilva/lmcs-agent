@@ -1039,11 +1039,15 @@ export function SettingsAgentsRouteScreen() {
                       </Text>
                     </Pressable>
                   </View>
-                  <View className="flex-row flex-wrap gap-2">
+                  <View
+                    accessibilityRole="radiogroup"
+                    accessibilityLabel={t("settings.agents.filterRuns")}
+                    className="flex-row flex-wrap gap-2"
+                  >
                     {(["all", "active", "finished"] as const).map((filter) => (
                       <Pressable
                         key={filter}
-                        accessibilityRole="button"
+                        accessibilityRole="radio"
                         accessibilityState={{ selected: runFilter === filter }}
                         onPress={() => setRunFilter(filter)}
                         className={
