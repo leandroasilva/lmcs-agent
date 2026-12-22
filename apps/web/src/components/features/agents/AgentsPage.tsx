@@ -87,6 +87,7 @@ export function AgentsPage() {
   const settings = usePrimarySettings();
   const allAgents = settings.agentProfiles;
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(DEFAULT_AGENT_WORKSPACE_ID);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [workspaceNameDraft, setWorkspaceNameDraft] = useState("");
   const [pendingDeleteWorkspaceId, setPendingDeleteWorkspaceId] = useState<string | null>(null);
@@ -100,6 +101,9 @@ export function AgentsPage() {
   const defaultProjects = useProjects().filter(
     (project) => project.environmentId === primaryEnvironmentId,
   );
+  const activeProjectId = defaultProjects.some((project) => project.id === selectedProjectId)
+    ? selectedProjectId
+    : defaultProjects[0]?.id;
   const providerEntries = useMemo(
     () =>
       sortProviderInstanceEntries(
@@ -136,6 +140,17 @@ export function AgentsPage() {
   );
   const visibleAgents = agents.filter((agent) => Boolean(agent.archivedAt) === showArchived);
   const selectedAgent = agents.find((agent) => agent.id === selectedAgentId && !agent.archivedAt);
+  const selectedAgentThreads = selectedAgent
+    ? threadShells
+        .filter(
+          (thread) =>
+            thread.environmentId === primaryEnvironmentId &&
+            thread.agentProfileId === selectedAgent.id &&
+            !thread.archivedAt,
+        )
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 8)
+    : [];
 
   const openAgentChat = async (
     agent: AgentProfileType,
@@ -162,7 +177,7 @@ export function AgentsPage() {
       });
       return;
     }
-    const project = defaultProjects[0];
+    const project = defaultProjects.find((item) => item.id === activeProjectId);
     if (!project) {
       toastManager.add({
         type: "warning",
@@ -537,6 +552,26 @@ export function AgentsPage() {
             </>
           ) : null}
         </div>
+        {defaultProjects.length > 0 ? (
+          <label className="block max-w-md space-y-1 text-sm">
+            {t("agents.projectForChats")}
+            <Select
+              value={activeProjectId}
+              onValueChange={(value) => value && setSelectedProjectId(value)}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder={t("agents.selectProjectForChats")} />
+              </SelectTrigger>
+              <SelectPopup>
+                {defaultProjects.map((project) => (
+                  <SelectItem key={project.id} value={project.id}>
+                    {project.title}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </label>
+        ) : null}
         <fieldset className="flex flex-wrap gap-2" aria-label={t("agents.sections")}>
           <Button
             size="sm"
@@ -857,6 +892,49 @@ export function AgentsPage() {
                       <PlusIcon />
                       {t("agents.newChat")}
                     </Button>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="text-sm font-medium">{t("agents.agentConversations")}</h3>
+                      <span className="text-xs text-muted-foreground">
+                        {t("agents.conversationCount", { count: selectedAgentThreads.length })}
+                      </span>
+                    </div>
+                    {selectedAgentThreads.length === 0 ? (
+                      <p className="rounded-md bg-muted/40 p-3 text-sm text-muted-foreground">
+                        {t("agents.noAgentConversations")}
+                      </p>
+                    ) : (
+                      <ul className="max-h-64 space-y-1 overflow-auto">
+                        {selectedAgentThreads.map((thread) => (
+                          <li key={`${thread.environmentId}:${thread.id}`}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                void navigate({
+                                  to: "/$environmentId/$threadId",
+                                  params: buildThreadRouteParams(
+                                    scopeThreadRef(thread.environmentId, thread.id),
+                                  ),
+                                })
+                              }
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-medium">
+                                  {thread.title || t("agents.untitledConversation")}
+                                </span>
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  {defaultProjects.find(
+                                    (project) => project.id === thread.projectId,
+                                  )?.title ?? t("agents.unknownProject")}
+                                </span>
+                              </span>
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <h3 className="text-sm font-medium">{t("agents.instructions")}</h3>

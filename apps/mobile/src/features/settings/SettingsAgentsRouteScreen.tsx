@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, TextInput, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { ProviderInstanceId, resolveAgentWorkflowStepLaunchability } from "@lmcstools/core";
+import {
+  ProviderInstanceId,
+  resolveAgentWorkflowStepLaunchability,
+  type AgentWorkflowRunSummary,
+  type ProjectId,
+} from "@lmcstools/core";
 import type {
   AgentProfile as AgentProfileType,
   AgentWorkspace,
@@ -13,7 +18,9 @@ import type {
 } from "@lmcstools/core";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
-import { useProjects } from "../../state/entities";
+import { projectEnvironment } from "../../state/projects";
+import { useProjects, useThreadShells } from "../../state/entities";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { AppText as Text } from "../../components/AppText";
 import { ScreenScrollView } from "../../components/ScreenScrollView";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -56,11 +63,19 @@ export function SettingsAgentsRouteScreen() {
   const { selectedTargets } = useSettingsEnvironmentFilter();
   const targets = resolveMobileSettingsTargets(selectedTargets, null);
   const target = targets.length === 1 ? targets[0] : null;
+  const targetEnvironmentId = target?.environment.environmentId;
   const profiles = target?.settings.agentProfiles ?? [];
   const agentWorkspaces = target?.settings.agentWorkspaces ?? [];
-  const defaultProjects = useProjects().filter(
-    (project) => project.environmentId === target?.environment.environmentId,
+  const projects = useProjects();
+  const defaultProjects = useMemo(
+    () => projects.filter((project) => project.environmentId === target?.environment.environmentId),
+    [projects, target?.environment.environmentId],
   );
+  const threadShells = useThreadShells();
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const activeProjectId = defaultProjects.some((project) => project.id === selectedProjectId)
+    ? selectedProjectId
+    : defaultProjects[0]?.id;
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: "agent profile update",
     reportFailure: true,
@@ -79,6 +94,16 @@ export function SettingsAgentsRouteScreen() {
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(DEFAULT_AGENT_WORKSPACE_ID);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [workspaceNameDraft, setWorkspaceNameDraft] = useState("");
+  const [runsByProject, setRunsByProject] = useState<Record<string, AgentWorkflowRunSummary[]>>({});
+  const [runsLoading, setRunsLoading] = useState(false);
+  const [runsError, setRunsError] = useState(false);
+  const [startingRunKey, setStartingRunKey] = useState<string | null>(null);
+  const queryWorkflowRuns = useAtomQueryRunner(projectEnvironment.agentWorkflowRuns, {
+    reportFailure: false,
+  });
+  const startWorkflowRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
+    reportFailure: false,
+  });
   const workspaceOptions: AgentWorkspace[] = [
     ...(!agentWorkspaces.some((workspace) => workspace.id === DEFAULT_AGENT_WORKSPACE_ID)
       ? [
@@ -133,9 +158,76 @@ export function SettingsAgentsRouteScreen() {
   );
   const activeWorkflows = workspaceWorkflows.filter((workflow) => !workflow.archivedAt);
 
-  const openProfileChat = (profile: AgentProfileType, initialPrompt?: string) => {
+  const loadRuns = useCallback(async () => {
+    if (!targetEnvironmentId) return;
+    setRunsLoading(true);
+    setRunsError(false);
+    try {
+      const results = await Promise.all(
+        defaultProjects.map(async (project) => {
+          const result = await queryWorkflowRuns({
+            environmentId: project.environmentId,
+            input: { projectId: project.id, afterSequence: 0, limit: 500 },
+          });
+          return { projectId: project.id, result };
+        }),
+      );
+      const nextRuns: Record<string, AgentWorkflowRunSummary[]> = {};
+      for (const { projectId, result } of results) {
+        if (result._tag !== "Success") throw new Error("workflow-runs-query-failed");
+        nextRuns[projectId] = [...result.value.runs].sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt),
+        );
+      }
+      setRunsByProject(nextRuns);
+    } catch {
+      setRunsError(true);
+    } finally {
+      setRunsLoading(false);
+    }
+  }, [defaultProjects, queryWorkflowRuns, targetEnvironmentId]);
+
+  useEffect(() => {
+    if (section === "runs") void loadRuns();
+  }, [loadRuns, section]);
+
+  const startWorkflow = async (projectId: ProjectId, workflow: AgentWorkflow) => {
     if (!target) return;
-    const project = defaultProjects[0];
+    const key = `${projectId}:${workflow.id}`;
+    setStartingRunKey(key);
+    const result = await startWorkflowRun({
+      environmentId: target.environment.environmentId,
+      input: { projectId, workflowId: workflow.id, runId: uuidv4() },
+    });
+    if (result._tag === "Success") {
+      await loadRuns();
+    } else {
+      Alert.alert(t("settings.agents.runs"), t("settings.agents.runStartFailed"));
+    }
+    setStartingRunKey(null);
+  };
+
+  const openProfileChat = (profile: AgentProfileType, initialPrompt?: string, forceNew = false) => {
+    if (!target) return;
+    const existingThread =
+      !forceNew && !initialPrompt
+        ? threadShells
+            .filter(
+              (thread) =>
+                thread.environmentId === target.environment.environmentId &&
+                thread.agentProfileId === profile.id &&
+                !thread.archivedAt,
+            )
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+        : undefined;
+    if (existingThread) {
+      navigation.navigate("Thread", {
+        environmentId: String(existingThread.environmentId),
+        threadId: String(existingThread.id),
+      });
+      return;
+    }
+    const project = defaultProjects.find((item) => item.id === activeProjectId);
     if (!project) {
       Alert.alert(t("settings.agents.startChat"), t("settings.agents.noProject"));
       return;
@@ -624,6 +716,26 @@ export function SettingsAgentsRouteScreen() {
                   </Pressable>
                 ))}
               </View>
+              {defaultProjects.length > 0 ? (
+                <View className="gap-2 rounded-xl border border-border bg-card p-4">
+                  <Text className="text-sm text-foreground-muted">
+                    {t("settings.agents.projectForChats")}
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {defaultProjects.map((project) => (
+                      <Pressable
+                        key={project.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: project.id === activeProjectId }}
+                        onPress={() => setSelectedProjectId(project.id)}
+                        className={`rounded-full px-3 py-2 ${project.id === activeProjectId ? "bg-accent" : "bg-background"}`}
+                      >
+                        <Text className="text-sm text-foreground">{project.title}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
               <View className="gap-2 rounded-xl border border-border bg-card p-4">
                 <Text className="text-sm text-foreground-muted">
                   {t("settings.agents.agentWorkspace")}
@@ -729,21 +841,148 @@ export function SettingsAgentsRouteScreen() {
                 </Text>
               ) : null}
               {section === "runs" ? (
-                <SettingsSection title={t("settings.agents.runs")}>
-                  <Text className="p-4 text-sm text-foreground-muted">
-                    {t("settings.agents.runsUnavailable")}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={pending}
-                    onPress={() => setSection("workflows")}
-                    className="mx-4 mb-4 items-center rounded-xl bg-card px-4 py-3"
-                  >
-                    <Text className="text-sm text-foreground">
-                      {t("settings.agents.openWorkflows")}
+                <View className="gap-4">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-base font-t3-medium text-foreground">
+                      {t("settings.agents.runs")}
                     </Text>
-                  </Pressable>
-                </SettingsSection>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={runsLoading}
+                      onPress={() => void loadRuns()}
+                    >
+                      <Text className="text-sm text-accent-foreground">
+                        {runsLoading
+                          ? t("settings.agents.runsLoading")
+                          : t("settings.agents.refreshRuns")}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  {runsLoading && Object.keys(runsByProject).length === 0 ? (
+                    <Text className="p-4 text-sm text-foreground-muted">
+                      {t("settings.agents.runsLoading")}
+                    </Text>
+                  ) : runsError && Object.keys(runsByProject).length === 0 ? (
+                    <View className="gap-3 rounded-xl border border-border bg-card p-4">
+                      <Text className="text-sm text-danger">
+                        {t("settings.agents.runsLoadFailed")}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={runsLoading}
+                        onPress={() => void loadRuns()}
+                        className="self-start rounded-full bg-accent px-4 py-2"
+                      >
+                        <Text className="text-sm text-accent-foreground">
+                          {t("settings.agents.retryRuns")}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : defaultProjects.length === 0 ? (
+                    <Text className="p-4 text-sm text-foreground-muted">
+                      {t("settings.agents.runsNoProjects")}
+                    </Text>
+                  ) : (
+                    defaultProjects.map((project) => {
+                      const projectRuns = runsByProject[project.id] ?? [];
+                      const runnableWorkflows = activeWorkflows.filter(
+                        (workflow) => workflow.enabled !== false,
+                      );
+                      return (
+                        <SettingsSection key={project.id} title={project.title}>
+                          {runnableWorkflows.length > 0 ? (
+                            <View className="flex-row flex-wrap gap-2 px-4 py-3">
+                              {runnableWorkflows.map((workflow) => {
+                                const key = `${project.id}:${workflow.id}`;
+                                return (
+                                  <Pressable
+                                    key={workflow.id}
+                                    accessibilityRole="button"
+                                    disabled={startingRunKey !== null}
+                                    onPress={() => void startWorkflow(project.id, workflow)}
+                                    className="rounded-full bg-accent px-4 py-2"
+                                  >
+                                    <Text className="text-sm text-accent-foreground">
+                                      {startingRunKey === key
+                                        ? t("settings.agents.startingRun")
+                                        : t("settings.agents.runWorkflow", {
+                                            name: workflow.name,
+                                          })}
+                                    </Text>
+                                  </Pressable>
+                                );
+                              })}
+                            </View>
+                          ) : null}
+                          {projectRuns.length === 0 ? (
+                            <Text className="p-4 text-sm text-foreground-muted">
+                              {t("settings.agents.projectRunsEmpty")}
+                            </Text>
+                          ) : (
+                            projectRuns.map((run) => (
+                              <View key={run.id} className="gap-2 border-b border-border px-4 py-3">
+                                <View className="flex-row items-start justify-between gap-3">
+                                  <View className="min-w-0 flex-1">
+                                    <Text className="font-t3-medium text-foreground">
+                                      {run.workflowName}
+                                    </Text>
+                                    <Text className="mt-1 text-xs text-foreground-muted">
+                                      {t(`settings.agents.runStatus.${run.status}`)} ·{" "}
+                                      {t("settings.agents.runStepCount", {
+                                        count: run.steps.length,
+                                      })}
+                                    </Text>
+                                  </View>
+                                  <Text className="text-xs text-foreground-muted">
+                                    {new Date(run.createdAt).toLocaleString()}
+                                  </Text>
+                                </View>
+                                {run.steps.map((step, index) => (
+                                  <View
+                                    key={step.id}
+                                    className="flex-row items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2"
+                                  >
+                                    <View className="min-w-0 flex-1">
+                                      <Text className="text-sm text-foreground" numberOfLines={1}>
+                                        {index + 1}. {step.name}
+                                      </Text>
+                                      <Text className="text-xs text-foreground-muted">
+                                        {t(`settings.agents.runStepStatus.${step.status}`)}
+                                      </Text>
+                                      {step.error ? (
+                                        <Text className="mt-1 text-xs text-danger">
+                                          {step.error}
+                                        </Text>
+                                      ) : null}
+                                    </View>
+                                    {step.threadId ? (
+                                      <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel={t("settings.agents.openRunStep", {
+                                          step: step.name,
+                                        })}
+                                        onPress={() =>
+                                          navigation.navigate("Thread", {
+                                            environmentId: String(project.environmentId),
+                                            threadId: String(step.threadId),
+                                          })
+                                        }
+                                      >
+                                        <Text className="text-xs text-accent-foreground">
+                                          {t("settings.agents.openInChat")}
+                                        </Text>
+                                      </Pressable>
+                                    ) : null}
+                                  </View>
+                                ))}
+                              </View>
+                            ))
+                          )}
+                        </SettingsSection>
+                      );
+                    })
+                  )}
+                </View>
               ) : section === "workflows" ? (
                 <>
                   <View className="rounded-xl border border-border bg-card p-4">
@@ -1276,6 +1515,62 @@ export function SettingsAgentsRouteScreen() {
                               {t("settings.agents.startChat")}
                             </Text>
                           </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={t("settings.agents.newChatFor", {
+                              name: profile.name,
+                            })}
+                            onPress={() => openProfileChat(profile, undefined, true)}
+                            className="self-start rounded-full bg-card px-4 py-2"
+                          >
+                            <Text className="text-sm text-foreground">
+                              {t("settings.agents.newChat")}
+                            </Text>
+                          </Pressable>
+                          {threadShells.some(
+                            (thread) =>
+                              thread.environmentId === target?.environment.environmentId &&
+                              thread.agentProfileId === profile.id &&
+                              !thread.archivedAt,
+                          ) ? (
+                            <Text className="text-xs font-t3-medium text-foreground-muted">
+                              {t("settings.agents.agentConversations")}
+                            </Text>
+                          ) : null}
+                          {threadShells
+                            .filter(
+                              (thread) =>
+                                thread.environmentId === target?.environment.environmentId &&
+                                thread.agentProfileId === profile.id &&
+                                !thread.archivedAt,
+                            )
+                            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+                            .slice(0, 5)
+                            .map((thread) => (
+                              <Pressable
+                                key={`${thread.environmentId}:${thread.id}`}
+                                accessibilityRole="button"
+                                accessibilityLabel={t("settings.agents.openThreadNamed", {
+                                  name: thread.title || t("settings.agents.untitledConversation"),
+                                })}
+                                onPress={() =>
+                                  navigation.navigate("Thread", {
+                                    environmentId: String(thread.environmentId),
+                                    threadId: String(thread.id),
+                                  })
+                                }
+                                className="rounded-lg bg-background px-3 py-2"
+                              >
+                                <Text className="text-sm text-foreground">
+                                  {thread.title || t("settings.agents.untitledConversation")}
+                                </Text>
+                                <Text className="text-xs text-foreground-muted">
+                                  {defaultProjects.find(
+                                    (project) => project.id === thread.projectId,
+                                  )?.title ?? t("settings.agents.unknownProject")}
+                                </Text>
+                              </Pressable>
+                            ))}
                           <View className="flex-row gap-4">
                             <Pressable
                               accessibilityRole="button"
