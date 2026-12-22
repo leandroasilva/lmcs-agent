@@ -28,6 +28,9 @@ type NewTaskDraftRouteParams = {
   readonly incomingShareId?: string | string[];
   readonly agentProviderInstanceId?: string | string[];
   readonly agentModel?: string | string[];
+  readonly agentProfileId?: string | string[];
+  readonly agentInstructions?: string | string[];
+  readonly initialPrompt?: string | string[];
 };
 
 export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraftRouteParams>) {
@@ -40,6 +43,15 @@ export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraf
     ? params.agentProviderInstanceId[0]
     : params.agentProviderInstanceId;
   const agentModel = Array.isArray(params.agentModel) ? params.agentModel[0] : params.agentModel;
+  const agentProfileId = Array.isArray(params.agentProfileId)
+    ? params.agentProfileId[0]
+    : params.agentProfileId;
+  const agentInstructions = Array.isArray(params.agentInstructions)
+    ? params.agentInstructions[0]
+    : params.agentInstructions;
+  const initialPrompt = Array.isArray(params.initialPrompt)
+    ? params.initialPrompt[0]
+    : params.initialPrompt;
   const projects = useProjects();
   const { state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
@@ -184,6 +196,9 @@ export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraf
                 }
               : undefined
           }
+          initialAgentProfileId={agentProfileId}
+          initialAgentInstructions={agentInstructions}
+          initialPrompt={initialPrompt}
         />
       )}
     </>

@@ -97,6 +97,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { assistantCitationsToPlainText } from "@lmcstools/core/assistantCitations";
@@ -1479,6 +1480,7 @@ function releaseChatTimelineAnchor<T extends { readonly messageId: MessageId | n
 }
 
 export default function ChatView(props: ChatViewProps) {
+  const { t } = useTranslation();
   const {
     environmentId,
     threadId,
@@ -1972,6 +1974,71 @@ export default function ChatView(props: ChatViewProps) {
   // Explicit composer choices and existing server threads retain their permissions.
   const runtimeMode = composerRuntimeMode ?? activeServerThread?.runtimeMode ?? defaultRuntimeMode;
   const isLocalDraftThread = !isServerThread && localDraftThread !== undefined;
+  const activeAgentProfileName = activeThread?.agentProfileId
+    ? (settings.agentProfiles.find((profile) => profile.id === activeThread.agentProfileId)?.name ??
+      t("chat.header.unknownAgentProfile"))
+    : undefined;
+  const availableAgentProfiles = settings.agentProfiles
+    .filter((profile) => profile.archivedAt === null)
+    .map(({ id, name }) => ({ id, name }));
+  const selectActiveAgentProfile = useCallback(
+    (profileId: string) => {
+      if (!activeThread) return;
+      const profile = settings.agentProfiles.find(
+        (candidate) => candidate.id === profileId && candidate.archivedAt === null,
+      );
+      if (!profile) return;
+      const input = { agentProfileId: profile.id, agentInstructions: profile.instructions };
+      if (isLocalDraftThread && draftId) {
+        useComposerDraftStore.getState().setDraftThreadContext(draftId, input);
+        return;
+      }
+      if (!isServerThread) return;
+      void updateThreadMetadata({
+        environmentId: activeThread.environmentId,
+        input: { threadId: activeThread.id, ...input },
+      }).then((result) => {
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          toastManager.add({ type: "error", title: t("chat.header.changeAgentProfileFailed") });
+        }
+      });
+    },
+    [
+      activeThread,
+      draftId,
+      isLocalDraftThread,
+      isServerThread,
+      settings.agentProfiles,
+      t,
+      updateThreadMetadata,
+    ],
+  );
+  const unlinkActiveAgentProfile = useCallback(() => {
+    if (!activeThread?.agentProfileId) return;
+    if (isLocalDraftThread && draftId) {
+      useComposerDraftStore.getState().setDraftThreadContext(draftId, {
+        agentProfileId: null,
+        agentInstructions: null,
+      });
+      return;
+    }
+    if (!isServerThread) return;
+    void updateThreadMetadata({
+      environmentId: activeThread.environmentId,
+      input: {
+        threadId: activeThread.id,
+        agentProfileId: null,
+        agentInstructions: null,
+      },
+    }).then((result) => {
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        toastManager.add({
+          type: "error",
+          title: t("chat.header.unlinkAgentProfileFailed"),
+        });
+      }
+    });
+  }, [activeThread, draftId, isLocalDraftThread, isServerThread, t, updateThreadMetadata]);
   const canCheckoutPullRequestIntoThread = isLocalDraftThread;
   const activeThreadId = activeThread?.id ?? null;
   const activeThreadEnvironmentId = activeThread?.environmentId ?? null;
@@ -8487,6 +8554,12 @@ export default function ChatView(props: ChatViewProps) {
                       interactionMode: sendInteractionMode,
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
+                      ...(activeThread.agentProfileId
+                        ? { agentProfileId: activeThread.agentProfileId }
+                        : {}),
+                      ...(localDraftThread?.agentInstructions
+                        ? { agentInstructions: localDraftThread.agentInstructions }
+                        : {}),
                       createdAt: activeThread.createdAt,
                     },
                   }
@@ -9965,6 +10038,13 @@ export default function ChatView(props: ChatViewProps) {
             activeThreadId={activeThread.id}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
+            availableAgentProfiles={availableAgentProfiles}
+            selectedAgentProfileId={activeThread.agentProfileId}
+            onSelectAgentProfile={selectActiveAgentProfile}
+            {...(activeAgentProfileName ? { agentProfileName: activeAgentProfileName } : {})}
+            {...(activeThread.agentProfileId
+              ? { onUnlinkAgentProfile: unlinkActiveAgentProfile }
+              : {})}
             isServerThread={isServerThread}
             activeProject={activeProject}
             openInCwd={gitCwd}

@@ -619,6 +619,12 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
             interactionMode: event.payload.interactionMode,
             branch: event.payload.branch,
             worktreePath: event.payload.worktreePath,
+            ...(event.payload.agentProfileId
+              ? { agentProfileId: event.payload.agentProfileId }
+              : {}),
+            ...(event.payload.agentInstructions
+              ? { agentInstructions: event.payload.agentInstructions }
+              : {}),
             linkedPullRequest: null,
             branchPullRequest: null,
             latestTurnId: null,
@@ -837,6 +843,12 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
               : {}),
             ...(event.payload.modelSelection !== undefined
               ? { modelSelection: event.payload.modelSelection }
+              : {}),
+            ...(event.payload.agentProfileId !== undefined
+              ? { agentProfileId: event.payload.agentProfileId }
+              : {}),
+            ...(event.payload.agentInstructions !== undefined
+              ? { agentInstructions: event.payload.agentInstructions }
               : {}),
             ...(event.payload.branch !== undefined ? { branch: event.payload.branch } : {}),
             ...(event.payload.worktreePath !== undefined

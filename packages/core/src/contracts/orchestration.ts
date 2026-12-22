@@ -230,7 +230,7 @@ export interface SnapShotAccessibilityNode {
 export const SnapShotAccessibilityNode: Schema.Codec<SnapShotAccessibilityNode> = Schema.Struct({
   role: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
-  value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8_000))),
+  value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(32_000))),
   description: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_000))),
   bounds: Schema.NullOr(SnapShotAccessibilityBounds),
   state: Schema.optionalKey(SnapShotAccessibilityState),
@@ -801,6 +801,9 @@ export const OrchestrationThread = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   // Optional so payloads from pre-link servers still decode.
   pullRequests: Schema.Array(ThreadPullRequestLink).pipe(
@@ -892,6 +895,10 @@ export const OrchestrationThreadShell = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   pullRequests: Schema.Array(ThreadPullRequestLink).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -1129,9 +1136,8 @@ const ThreadCreateCommand = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
-  agentProfileId: Schema.optional(
-    TrimmedNonEmptyString.pipe(Schema.check(Schema.isMaxLength(128))),
-  ),
+  agentProfileId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   createdAt: IsoDateTime,
   historyImport: Schema.optional(Schema.Literal(true)),
 });
@@ -1251,6 +1257,12 @@ const ThreadMetaUpdateCommand = Schema.Struct({
   branch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   expectedBranch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  agentProfileId: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
+  agentInstructions: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(32_000))),
+  ),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
 }).check(
   Schema.makeFilter(
@@ -1300,9 +1312,8 @@ const ThreadTurnStartBootstrapCreateThread = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
-  agentProfileId: Schema.optional(
-    TrimmedNonEmptyString.pipe(Schema.check(Schema.isMaxLength(128))),
-  ),
+  agentProfileId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   createdAt: IsoDateTime,
 });
 
@@ -1778,9 +1789,8 @@ export const ThreadCreatedPayload = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
-  agentProfileId: Schema.optional(
-    TrimmedNonEmptyString.pipe(Schema.check(Schema.isMaxLength(128))),
-  ),
+  agentProfileId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -1874,6 +1884,12 @@ export const ThreadMetaUpdatedPayload = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   branch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  agentProfileId: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
+  agentInstructions: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(32_000))),
+  ),
   // No longer produced; kept so persisted events from before
   // thread.pull-request-linked still decode and replay into the link table.
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),

@@ -6,6 +6,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   CopyPlusIcon,
+  MessageSquareIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -41,11 +42,13 @@ export function AgentWorkflowsPanel({
   agents,
   disabled = false,
   onChange,
+  onOpenStep,
 }: {
   workflows: readonly AgentWorkflow[];
   agents: readonly AgentProfile[];
   disabled?: boolean;
   onChange: (workflows: AgentWorkflow[]) => void;
+  onOpenStep?: (agentProfileId: string, task: string) => void;
 }) {
   const { t } = useTranslation();
   const activeAgents = useMemo(() => agents.filter((agent) => !agent.archivedAt), [agents]);
@@ -250,10 +253,29 @@ export function AgentWorkflowsPanel({
                 {workflow.steps.map((step) => {
                   const agent = agents.find((item) => item.id === step.agentProfileId);
                   return (
-                    <li key={step.id}>
-                      <span className="font-medium text-foreground">{step.name}</span> ·{" "}
-                      {agent?.name ?? t("agents.unavailableAgent")}
-                      {agent?.archivedAt ? ` (${t("agents.archivedSuffix")})` : null}
+                    <li key={step.id} className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium text-foreground">
+                          {step.name} · {agent?.name ?? t("agents.unavailableAgent")}
+                          {agent?.archivedAt ? ` (${t("agents.archivedSuffix")})` : null}
+                        </span>
+                        {step.task.trim() ? (
+                          <span className="mt-1 block line-clamp-2 text-muted-foreground">
+                            {step.task}
+                          </span>
+                        ) : null}
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={
+                          disabled || !agent || Boolean(agent.archivedAt) || !step.task.trim()
+                        }
+                        onClick={() => onOpenStep?.(step.agentProfileId, step.task)}
+                      >
+                        <MessageSquareIcon />
+                        {t("agents.openStepInChat")}
+                      </Button>
                     </li>
                   );
                 })}

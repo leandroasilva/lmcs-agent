@@ -188,6 +188,9 @@ export function NewTaskDraftScreen(props: {
     readonly providerInstanceId?: string;
     readonly model?: string;
   };
+  readonly initialAgentProfileId?: string;
+  readonly initialAgentInstructions?: string;
+  readonly initialPrompt?: string;
   /** Queued outbox message id when editing an existing pending task. */
   readonly pendingTaskId?: string;
   /** Existing new-task draft key to resume (a Draft row in the thread list). */
@@ -198,6 +201,13 @@ export function NewTaskDraftScreen(props: {
   const { t } = useTranslation();
   const projects = useProjects();
   const flow = useNewTaskFlow();
+  const appliedInitialPrompt = useRef<string | null>(null);
+  useEffect(() => {
+    const prompt = props.initialPrompt?.trim();
+    if (!prompt || appliedInitialPrompt.current === prompt) return;
+    appliedInitialPrompt.current = prompt;
+    flow.setPrompt(prompt);
+  }, [flow.setPrompt, props.initialPrompt]);
   const navigation = useNavigation();
   const {
     consumeShare,
@@ -1333,6 +1343,10 @@ export function NewTaskDraftScreen(props: {
       // A task that waits in the outbox cannot know the checkout it will
       // drain against; one that sends now runs against the live one.
       currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
+      ...(props.initialAgentProfileId ? { agentProfileId: props.initialAgentProfileId } : {}),
+      ...(props.initialAgentInstructions
+        ? { agentInstructions: props.initialAgentInstructions }
+        : {}),
     });
     if (!message) {
       return;

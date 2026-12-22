@@ -451,6 +451,7 @@ export interface DraftSessionState {
   envMode: DraftThreadEnvMode;
   startFromOrigin: boolean;
   agentProfileId?: string;
+  agentInstructions?: string;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -526,6 +527,7 @@ interface ComposerDraftStoreState {
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       agentProfileId?: string;
+      agentInstructions?: string;
     },
   ) => void;
   /** Creates or updates the draft session tracked for a concrete project ref. */
@@ -544,6 +546,7 @@ interface ComposerDraftStoreState {
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       agentProfileId?: string;
+      agentInstructions?: string;
     },
   ) => void;
   /** Updates mutable draft-session metadata without touching composer content. */
@@ -560,7 +563,8 @@ interface ComposerDraftStoreState {
       interactionMode?: ProviderInteractionMode;
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
-      agentProfileId?: string;
+      agentProfileId?: string | null;
+      agentInstructions?: string | null;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1509,6 +1513,8 @@ function createDraftThreadState(
     interactionMode?: ProviderInteractionMode;
     environmentSelection?: "auto" | "manual";
     loadBalancedEnvironmentId?: EnvironmentId | null;
+    agentProfileId?: string;
+    agentInstructions?: string;
   },
 ): DraftThreadState {
   // A project change (including switching environments within a logical
@@ -1537,6 +1543,8 @@ function createDraftThreadState(
       : options.startFromOrigin;
   const environmentSelection =
     options?.environmentSelection ?? existingThread?.environmentSelection;
+  const agentProfileId = options?.agentProfileId ?? existingThread?.agentProfileId;
+  const agentInstructions = options?.agentInstructions ?? existingThread?.agentInstructions;
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1561,9 +1569,8 @@ function createDraftThreadState(
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
     startFromOrigin: nextStartFromOrigin,
-    ...((options?.agentProfileId ?? existingThread?.agentProfileId)
-      ? { agentProfileId: options?.agentProfileId ?? existingThread?.agentProfileId }
-      : {}),
+    ...(agentProfileId ? { agentProfileId } : {}),
+    ...(agentInstructions ? { agentInstructions } : {}),
     promotedTo: null,
   };
 }
@@ -1598,6 +1605,8 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
     left.startFromOrigin === right.startFromOrigin &&
+    left.agentProfileId === right.agentProfileId &&
+    left.agentInstructions === right.agentInstructions &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2794,9 +2803,20 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               envMode:
                 options.envMode ?? (nextWorktreePath ? "worktree" : (existing.envMode ?? "local")),
               startFromOrigin: nextStartFromOrigin,
-              ...((options.agentProfileId ?? existing.agentProfileId)
-                ? { agentProfileId: options.agentProfileId ?? existing.agentProfileId }
-                : {}),
+              ...(options.agentProfileId === undefined
+                ? existing.agentProfileId
+                  ? { agentProfileId: existing.agentProfileId }
+                  : {}
+                : options.agentProfileId
+                  ? { agentProfileId: options.agentProfileId }
+                  : {}),
+              ...(options.agentInstructions === undefined
+                ? existing.agentInstructions
+                  ? { agentInstructions: existing.agentInstructions }
+                  : {}
+                : options.agentInstructions
+                  ? { agentInstructions: options.agentInstructions }
+                  : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -2813,6 +2833,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.envMode === existing.envMode &&
               nextDraftThread.startFromOrigin === existing.startFromOrigin &&
               nextDraftThread.agentProfileId === existing.agentProfileId &&
+              nextDraftThread.agentInstructions === existing.agentInstructions &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;

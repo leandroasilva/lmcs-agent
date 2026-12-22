@@ -404,6 +404,8 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           interactionMode: command.interactionMode,
           branch: command.branch,
           worktreePath: command.worktreePath,
+          ...(command.agentProfileId ? { agentProfileId: command.agentProfileId } : {}),
+          ...(command.agentInstructions ? { agentInstructions: command.agentInstructions } : {}),
           createdAt: command.createdAt,
           updatedAt: command.createdAt,
         },
@@ -1024,6 +1026,12 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
                   needsRefinement: false,
                 },
               }
+            : {}),
+          ...(command.agentProfileId !== undefined
+            ? { agentProfileId: command.agentProfileId }
+            : {}),
+          ...(command.agentInstructions !== undefined
+            ? { agentInstructions: command.agentInstructions }
             : {}),
           ...(command.regenerateTitle === true
             ? {

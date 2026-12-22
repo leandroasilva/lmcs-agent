@@ -17,6 +17,7 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import * as Option from "effect/Option";
 import {
   CommandId,
@@ -32,7 +33,7 @@ import {
   projectScriptRuntimeEnv,
   resolveProjectScripts,
 } from "@lmcstools/core/projectScripts";
-import { Alert, Platform, ScrollView, View } from "react-native";
+import { Alert, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useWorkspaceState } from "../../state/workspace";
 import { useEnvironmentShellState } from "../../state/shell";
@@ -98,6 +99,10 @@ function ThreadHeader(
     readonly onToggleInspector: () => void;
     readonly onOpenGitInspector: () => void;
     readonly onOpenFilesInspector: () => void;
+    readonly onChooseAgentProfile?: () => void;
+    readonly chooseAgentProfileLabel?: string;
+    readonly onUnlinkAgentProfile?: () => void;
+    readonly unlinkAgentProfileLabel?: string;
   },
 ) {
   const navigation = useNavigation();
@@ -129,6 +134,20 @@ function ThreadHeader(
         onPress: () => onOpenTerminal(null),
       });
     }
+    if (props.onUnlinkAgentProfile && props.unlinkAgentProfileLabel) {
+      actions.push({
+        accessibilityLabel: props.unlinkAgentProfileLabel,
+        icon: "link",
+        onPress: props.onUnlinkAgentProfile,
+      });
+    }
+    if (props.onChooseAgentProfile && props.chooseAgentProfileLabel) {
+      actions.push({
+        accessibilityLabel: props.chooseAgentProfileLabel,
+        icon: "link",
+        onPress: props.onChooseAgentProfile,
+      });
+    }
     actions.push({
       accessibilityLabel: "Open git controls",
       icon: "point.topleft.down.curvedto.point.bottomright.up",
@@ -145,6 +164,10 @@ function ThreadHeader(
     props.onReturnToThread,
     props.hasThreadCwd,
     props.hasWorkspaceRoot,
+    props.onUnlinkAgentProfile,
+    props.unlinkAgentProfileLabel,
+    props.onChooseAgentProfile,
+    props.chooseAgentProfileLabel,
   ]);
 
   return (
@@ -156,17 +179,37 @@ function ThreadHeader(
         options={native.options}
         optionsVersion={props.gitControls.projectScripts}
         trailing={
-          props.fileInspectorSupported && props.hasThreadCwd ? (
-            <ScreenHeaderButton
-              accessibilityLabel={
-                props.inspectorMode !== null && panes.auxiliaryPaneVisible
-                  ? "Hide inspector"
-                  : "Show inspector"
-              }
-              icon="sidebar.right"
-              selected={props.inspectorMode !== null && panes.auxiliaryPaneVisible}
-              onPress={props.onToggleInspector}
-            />
+          props.onUnlinkAgentProfile ||
+          props.onChooseAgentProfile ||
+          (props.fileInspectorSupported && props.hasThreadCwd) ? (
+            <View className="flex-row items-center gap-1">
+              {props.onChooseAgentProfile && props.chooseAgentProfileLabel ? (
+                <ScreenHeaderButton
+                  accessibilityLabel={props.chooseAgentProfileLabel}
+                  icon="link"
+                  onPress={props.onChooseAgentProfile}
+                />
+              ) : null}
+              {props.onUnlinkAgentProfile && props.unlinkAgentProfileLabel ? (
+                <ScreenHeaderButton
+                  accessibilityLabel={props.unlinkAgentProfileLabel}
+                  icon="link"
+                  onPress={props.onUnlinkAgentProfile}
+                />
+              ) : null}
+              {props.fileInspectorSupported && props.hasThreadCwd ? (
+                <ScreenHeaderButton
+                  accessibilityLabel={
+                    props.inspectorMode !== null && panes.auxiliaryPaneVisible
+                      ? "Hide inspector"
+                      : "Show inspector"
+                  }
+                  icon="sidebar.right"
+                  selected={props.inspectorMode !== null && panes.auxiliaryPaneVisible}
+                  onPress={props.onToggleInspector}
+                />
+              ) : null}
+            </View>
           ) : null
         }
         onBack={
@@ -319,6 +362,11 @@ function ThreadRouteContent(
     readonly selectedThreadDetailState: ReturnType<typeof useSelectedThreadDetailState>;
   },
 ) {
+  const [agentPickerVisible, setAgentPickerVisible] = useState(false);
+  const { t } = useTranslation();
+  const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
   const { themeVariables } = useAppearancePreferences();
   const headerColor = themeVariables["--color-header"];
   const { fileInspector, layout, panes, showAuxiliaryPane, toggleAuxiliaryPane } =
@@ -437,9 +485,81 @@ function ThreadRouteContent(
 
   /* ─── Native header theming ──────────────────────────────────────── */
   const usesNativeHeaderGlass = NATIVE_LIQUID_GLASS_SUPPORTED;
+  const agentProfileName = selectedThread?.agentProfileId
+    ? (routeEnvironmentRuntime?.serverConfig?.settings.agentProfiles.find(
+        (profile) => profile.id === selectedThread.agentProfileId,
+      )?.name ?? t("settings.agents.unavailableProfile"))
+    : null;
+  const unlinkAgentProfileLabel = agentProfileName
+    ? t("settings.agents.unlinkFromThread", { name: agentProfileName })
+    : undefined;
+  const availableAgentProfiles = (
+    routeEnvironmentRuntime?.serverConfig?.settings.agentProfiles ?? []
+  )
+    .filter((profile) => profile.archivedAt === null)
+    .slice()
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const chooseAgentProfileLabel = t("settings.agents.chooseForThread");
+  const chooseAgentProfile = useCallback(() => setAgentPickerVisible(true), []);
+  const selectAgentProfile = useCallback(
+    (profileId: string) => {
+      if (!selectedThread) return;
+      const profile = availableAgentProfiles.find((candidate) => candidate.id === profileId);
+      if (!profile) return;
+      setAgentPickerVisible(false);
+      void updateThreadMetadata({
+        environmentId: selectedThread.environmentId,
+        input: {
+          threadId: selectedThread.id,
+          agentProfileId: profile.id,
+          agentInstructions: profile.instructions,
+        },
+      }).then((result) => {
+        if (result._tag === "Failure") {
+          Alert.alert(
+            t("settings.agents.changeFailedTitle"),
+            t("settings.agents.changeFailedMessage"),
+          );
+        }
+      });
+    },
+    [availableAgentProfiles, selectedThread, t, updateThreadMetadata],
+  );
+  const unlinkAgentProfile = useCallback(() => {
+    if (!selectedThread?.agentProfileId || !agentProfileName) return;
+    Alert.alert(
+      t("settings.agents.unlinkTitle"),
+      t("settings.agents.unlinkMessage", { name: agentProfileName }),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("settings.agents.unlinkConfirm"),
+          style: "destructive",
+          onPress: () => {
+            void updateThreadMetadata({
+              environmentId: selectedThread.environmentId,
+              input: {
+                threadId: selectedThread.id,
+                agentProfileId: null,
+                agentInstructions: null,
+              },
+            }).then((result) => {
+              if (result._tag === "Failure") {
+                Alert.alert(
+                  t("settings.agents.unlinkFailedTitle"),
+                  t("settings.agents.unlinkFailedMessage"),
+                );
+              }
+            });
+          },
+        },
+      ],
+    );
+  }, [agentProfileName, selectedThread, t, updateThreadMetadata]);
   const headerSubtitle = [
     selectedThreadProject?.title ?? null,
     selectedEnvironmentConnection?.environmentLabel ?? null,
+    agentProfileName ? t("settings.agents.threadProfile", { name: agentProfileName }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1051,8 +1171,69 @@ function ThreadRouteContent(
         onToggleInspector={handleToggleInspector}
         onOpenGitInspector={handleOpenGitInspector}
         onOpenFilesInspector={handleOpenFilesInspector}
+        {...(availableAgentProfiles.length > 0
+          ? {
+              onChooseAgentProfile: chooseAgentProfile,
+              chooseAgentProfileLabel,
+            }
+          : {})}
+        {...(selectedThread.agentProfileId
+          ? {
+              onUnlinkAgentProfile: unlinkAgentProfile,
+              unlinkAgentProfileLabel,
+            }
+          : {})}
         onReturnToThread={props.onReturnToThread}
       />
+
+      <Modal
+        visible={agentPickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAgentPickerVisible(false)}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("common.cancel")}
+          className="flex-1 items-center justify-center bg-black/50 px-6"
+          onPress={() => setAgentPickerVisible(false)}
+        >
+          <Pressable
+            accessibilityRole="none"
+            className="max-h-[75%] w-full max-w-md rounded-2xl bg-card p-4"
+            onPress={(event) => event.stopPropagation()}
+          >
+            <Text className="mb-3 text-lg font-semibold text-foreground">
+              {t("settings.agents.chooseForThread")}
+            </Text>
+            <ScrollView>
+              {availableAgentProfiles.map((profile) => (
+                <Pressable
+                  key={profile.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: profile.id === selectedThread?.agentProfileId }}
+                  className="mb-1 rounded-xl px-3 py-3 active:bg-accent"
+                  onPress={() => selectAgentProfile(profile.id)}
+                >
+                  <Text className="font-medium text-foreground">{profile.name}</Text>
+                  {profile.description ? (
+                    <Text className="mt-1 text-sm text-muted-foreground" numberOfLines={2}>
+                      {profile.description}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Pressable
+              accessibilityRole="button"
+              className="mt-2 items-center rounded-xl px-3 py-3"
+              onPress={() => setAgentPickerVisible(false)}
+            >
+              <Text className="font-medium text-muted-foreground">{t("common.cancel")}</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {renderThreadRouteBody()}
     </>

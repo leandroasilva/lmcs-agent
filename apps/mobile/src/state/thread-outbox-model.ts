@@ -41,6 +41,8 @@ const QueuedThreadCreationSchema = Schema.Struct({
   workspaceMode: Schema.Literals(["local", "worktree"]),
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
+  agentProfileId: Schema.optional(Schema.String),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   startFromOrigin: Schema.optional(Schema.Boolean),
 });
 
@@ -72,6 +74,8 @@ export interface QueuedThreadCreation {
   readonly workspaceMode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;
+  readonly agentProfileId?: string;
+  readonly agentInstructions?: string;
   readonly startFromOrigin?: boolean;
 }
 

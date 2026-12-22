@@ -431,6 +431,8 @@ export function projectEvent(
             interactionMode: payload.interactionMode,
             branch: payload.branch,
             worktreePath: payload.worktreePath,
+            ...(payload.agentProfileId ? { agentProfileId: payload.agentProfileId } : {}),
+            ...(payload.agentInstructions ? { agentInstructions: payload.agentInstructions } : {}),
             pullRequests: [],
             branchPullRequest: null,
             latestTurn: null,
@@ -633,6 +635,9 @@ export function projectEvent(
                 : {}),
               ...(payload.modelSelection !== undefined
                 ? { modelSelection: payload.modelSelection }
+                : {}),
+              ...(payload.agentProfileId !== undefined
+                ? { agentProfileId: payload.agentProfileId }
                 : {}),
               ...(payload.branch !== undefined ? { branch: payload.branch } : {}),
               ...(payload.worktreePath !== undefined ? { worktreePath: payload.worktreePath } : {}),

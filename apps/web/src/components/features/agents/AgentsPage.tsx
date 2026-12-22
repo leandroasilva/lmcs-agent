@@ -106,7 +106,7 @@ export function AgentsPage() {
   const importInputRef = useRef<HTMLInputElement>(null);
   const visibleAgents = agents.filter((agent) => Boolean(agent.archivedAt) === showArchived);
 
-  const openAgentChat = async (agent: AgentProfileType) => {
+  const openAgentChat = async (agent: AgentProfileType, initialPrompt?: string) => {
     const project = agent.projectId
       ? defaultProjects.find((candidate) => candidate.id === agent.projectId)
       : defaultProjects[0];
@@ -130,7 +130,11 @@ export function AgentsPage() {
       }
       useComposerDraftStore.getState().setDraftThreadContext(opened.draftId, {
         agentProfileId: agent.id,
+        agentInstructions: agent.instructions,
       });
+      if (initialPrompt) {
+        useComposerDraftStore.getState().setPrompt(opened.draftId, initialPrompt);
+      }
       const preferredProvider = agent.providerInstanceId
         ? providerEntries.find((entry) => entry.instanceId === agent.providerInstanceId)
         : undefined;
@@ -368,6 +372,10 @@ export function AgentsPage() {
             agents={agents}
             disabled={importing}
             onChange={(agentWorkflows) => updateSettings({ agentWorkflows })}
+            onOpenStep={(agentProfileId, task) => {
+              const agent = agents.find((item) => item.id === agentProfileId && !item.archivedAt);
+              if (agent) void openAgentChat(agent, task);
+            }}
           />
         ) : section === "runs" ? (
           <div className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">
@@ -652,7 +660,7 @@ export function AgentsPage() {
                     onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
                   />
                   <span className="text-xs text-muted-foreground">
-                    {t("agents.instructionsNotApplied")}
+                    {t("agents.instructionsAppliedToChat")}
                   </span>
                 </label>
                 <label className="block space-y-1.5 text-sm">

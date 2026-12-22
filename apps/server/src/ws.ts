@@ -1362,6 +1362,12 @@ const makeWsRpcLayer = (
                 interactionMode: bootstrap.createThread.interactionMode,
                 branch: bootstrap.createThread.branch,
                 worktreePath: bootstrap.createThread.worktreePath,
+                ...(bootstrap.createThread.agentProfileId
+                  ? { agentProfileId: bootstrap.createThread.agentProfileId }
+                  : {}),
+                ...(bootstrap.createThread.agentInstructions
+                  ? { agentInstructions: bootstrap.createThread.agentInstructions }
+                  : {}),
                 createdAt: bootstrap.createThread.createdAt,
               });
               // The successful create is a fence in the engine command queue:

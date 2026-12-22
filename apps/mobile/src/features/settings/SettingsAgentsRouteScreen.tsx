@@ -110,7 +110,7 @@ export function SettingsAgentsRouteScreen() {
   const workflows = target?.settings.agentWorkflows ?? [];
   const activeWorkflows = workflows.filter((workflow) => !workflow.archivedAt);
 
-  const openProfileChat = (profile: AgentProfileType) => {
+  const openProfileChat = (profile: AgentProfileType, initialPrompt?: string) => {
     if (!target) return;
     const project = profile.projectId
       ? defaultProjects.find((candidate) => candidate.id === profile.projectId)
@@ -131,6 +131,9 @@ export function SettingsAgentsRouteScreen() {
         projectId: project.id,
         agentProviderInstanceId: profile.providerInstanceId,
         agentModel: profile.model,
+        agentProfileId: profile.id,
+        agentInstructions: profile.instructions,
+        ...(initialPrompt ? { initialPrompt } : {}),
       },
     });
   };
@@ -537,6 +540,52 @@ export function SettingsAgentsRouteScreen() {
                                 count: workflow.steps.length,
                               })}
                             </Text>
+                            <View className="mt-2 gap-2">
+                              {workflow.steps.map((step, index) => {
+                                const profile = profiles.find(
+                                  (item) => item.id === step.agentProfileId,
+                                );
+                                return (
+                                  <Pressable
+                                    key={step.id}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={t("settings.agents.openWorkflowStep", {
+                                      step: step.name,
+                                      agent:
+                                        profile?.name ?? t("settings.agents.unavailableProfile"),
+                                    })}
+                                    disabled={
+                                      pending ||
+                                      !profile ||
+                                      Boolean(profile.archivedAt) ||
+                                      !step.task.trim()
+                                    }
+                                    onPress={() => {
+                                      if (profile) openProfileChat(profile, step.task);
+                                    }}
+                                    className="flex-row items-center justify-between rounded-lg bg-muted px-3 py-2"
+                                  >
+                                    <View className="min-w-0 flex-1">
+                                      <Text className="text-sm text-foreground" numberOfLines={1}>
+                                        {index + 1}. {step.name} ·{" "}
+                                        {profile?.name ?? t("settings.agents.unavailableProfile")}
+                                      </Text>
+                                      {step.task.trim() ? (
+                                        <Text
+                                          className="mt-1 text-xs text-foreground-muted"
+                                          numberOfLines={2}
+                                        >
+                                          {step.task}
+                                        </Text>
+                                      ) : null}
+                                    </View>
+                                    <Text className="ml-2 text-xs text-foreground-muted">
+                                      {t("settings.agents.openInChat")}
+                                    </Text>
+                                  </Pressable>
+                                );
+                              })}
+                            </View>
                             {workflow.steps.some(
                               (step) =>
                                 profiles.find((profile) => profile.id === step.agentProfileId)
@@ -1122,7 +1171,7 @@ export function SettingsAgentsRouteScreen() {
                   onChangeText={(instructions) => setDraft({ ...draft, instructions })}
                 />
                 <Text className="px-4 text-xs text-foreground-muted">
-                  {t("settings.agents.instructionsNotApplied")}
+                  {t("settings.agents.instructionsAppliedToChat")}
                 </Text>
                 {providerOptions.length > 0 ? (
                   <>
