@@ -25,6 +25,7 @@ import { projectEnvironment } from "../../state/projects";
 import { useProjects, useThreadShells } from "../../state/entities";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { AppText as Text } from "../../components/AppText";
+import { SegmentedControl } from "../../components/SegmentedControl";
 import { ScreenScrollView } from "../../components/ScreenScrollView";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -1039,35 +1040,15 @@ export function SettingsAgentsRouteScreen() {
                       </Text>
                     </Pressable>
                   </View>
-                  <View
-                    accessibilityRole="radiogroup"
-                    accessibilityLabel={t("settings.agents.filterRuns")}
-                    className="flex-row flex-wrap gap-2"
-                  >
-                    {(["all", "active", "finished"] as const).map((filter) => (
-                      <Pressable
-                        key={filter}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: runFilter === filter }}
-                        onPress={() => setRunFilter(filter)}
-                        className={
-                          runFilter === filter
-                            ? "rounded-full bg-accent px-4 py-2"
-                            : "rounded-full bg-card px-4 py-2"
-                        }
-                      >
-                        <Text
-                          className={
-                            runFilter === filter
-                              ? "text-sm text-accent-foreground"
-                              : "text-sm text-foreground"
-                          }
-                        >
-                          {t(`settings.agents.runFilter.${filter}`)}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
+                  <SegmentedControl
+                    size="compact"
+                    selected={runFilter}
+                    onSelect={setRunFilter}
+                    options={(["all", "active", "finished"] as const).map((filter) => {
+                      const label = t(`settings.agents.runFilter.${filter}`);
+                      return { value: filter, label, accessibilityLabel: label };
+                    })}
+                  />
                   {runsError && Object.keys(runsByProject).length > 0 ? (
                     <View className="flex-row flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
                       <Text className="flex-1 text-sm text-danger">
