@@ -53,6 +53,7 @@ import { WorkspacePageContainer } from "../../layout/WorkspacePageContainer";
 import { WorkspacePageHeader } from "../../layout/WorkspacePageHeader";
 import { toastManager } from "../../ui/toast";
 import { AgentWorkflowsPanel } from "./AgentWorkflowsPanel";
+import { AgentWorkflowRunsPanel } from "./AgentWorkflowRunsPanel";
 import { scopeProjectRef } from "@lmcstools/client/environment";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useComposerDraftStore } from "~/composerDraftStore";
@@ -378,11 +379,14 @@ export function AgentsPage() {
             }}
           />
         ) : section === "runs" ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border p-6">
-            <p className="text-sm text-muted-foreground">{t("agents.runsUnavailable")}</p>
-            <Button size="sm" variant="outline" onClick={() => setSection("workflows")}>
-              {t("agents.openWorkflows")}
-            </Button>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border p-4">
+              <p className="text-sm text-muted-foreground">{t("agents.runsQueuedNotice")}</p>
+              <Button size="sm" variant="outline" onClick={() => setSection("workflows")}>
+                {t("agents.openWorkflows")}
+              </Button>
+            </div>
+            <AgentWorkflowRunsPanel projects={defaultProjects} />
           </div>
         ) : (
           <>

@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
+import { AgentWorkflowRun, AgentWorkflowRunSummary } from "./agentWorkflowRuns.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { ProviderOptionSelections } from "./model.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
@@ -34,6 +35,7 @@ import {
 
 export const ORCHESTRATION_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  getAgentWorkflowRuns: "orchestration.getAgentWorkflowRuns",
   getWorkflowScript: "orchestration.getWorkflowScript",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
@@ -1123,6 +1125,31 @@ const ProjectDeleteCommand = Schema.Struct({
   force: Schema.optional(Schema.Boolean),
 });
 
+const AgentWorkflowRunStartCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.start"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  workflowId: TrimmedNonEmptyString,
+  runId: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+
+const AgentWorkflowRunCreateCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.create"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  run: AgentWorkflowRun,
+  createdAt: IsoDateTime,
+});
+
+const AgentWorkflowRunUpdateCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.update"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  run: AgentWorkflowRun,
+  createdAt: IsoDateTime,
+});
+
 const ThreadCreateCommand = Schema.Struct({
   type: Schema.Literal("thread.create"),
   commandId: CommandId,
@@ -1445,6 +1472,7 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   ProjectCreateCommand,
   ProjectMetaUpdateCommand,
   ProjectDeleteCommand,
+  AgentWorkflowRunStartCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
   ThreadArchiveCommand,
@@ -1479,6 +1507,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ProjectCreateCommand,
   ProjectMetaUpdateCommand,
   ProjectDeleteCommand,
+  AgentWorkflowRunStartCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
   ThreadArchiveCommand,
@@ -1676,6 +1705,8 @@ const ThreadPullRequestLinkSyncCommand = Schema.Struct({
 });
 
 const InternalOrchestrationCommand = Schema.Union([
+  AgentWorkflowRunCreateCommand,
+  AgentWorkflowRunUpdateCommand,
   ThreadAutoSettleCommand,
   ThreadPullRequestSyncCommand,
   ThreadPullRequestLinkSyncCommand,
@@ -1708,6 +1739,8 @@ export const OrchestrationEventType = Schema.Literals([
   "project.created",
   "project.meta-updated",
   "project.deleted",
+  "agent.workflow-run.created",
+  "agent.workflow-run.updated",
   "thread.created",
   "thread.deleted",
   "thread.archived",
@@ -2084,6 +2117,16 @@ export const OrchestrationEvent = Schema.Union([
   }),
   Schema.Struct({
     ...EventBaseFields,
+    type: Schema.Literal("agent.workflow-run.created"),
+    payload: AgentWorkflowRun,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("agent.workflow-run.updated"),
+    payload: AgentWorkflowRun,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
     type: Schema.Literal("thread.created"),
     payload: ThreadCreatedPayload,
   }),
@@ -2327,6 +2370,22 @@ export const OrchestrationSearchThreadsInput = Schema.Struct({
 });
 export type OrchestrationSearchThreadsInput = typeof OrchestrationSearchThreadsInput.Type;
 
+export const OrchestrationGetAgentWorkflowRunsInput = Schema.Struct({
+  projectId: ProjectId,
+  afterSequence: NonNegativeInt,
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
+});
+export type OrchestrationGetAgentWorkflowRunsInput =
+  typeof OrchestrationGetAgentWorkflowRunsInput.Type;
+
+export const OrchestrationGetAgentWorkflowRunsResult = Schema.Struct({
+  runs: Schema.Array(AgentWorkflowRunSummary),
+  nextSequence: NonNegativeInt,
+  hasMore: Schema.Boolean,
+});
+export type OrchestrationGetAgentWorkflowRunsResult =
+  typeof OrchestrationGetAgentWorkflowRunsResult.Type;
+
 export const OrchestrationThreadSearchMatch = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -2393,6 +2452,10 @@ export const OrchestrationRpcSchemas = {
   dispatchCommand: {
     input: ClientOrchestrationCommand,
     output: DispatchResult,
+  },
+  getAgentWorkflowRuns: {
+    input: OrchestrationGetAgentWorkflowRunsInput,
+    output: OrchestrationGetAgentWorkflowRunsResult,
   },
   getWorkflowScript: {
     input: OrchestrationGetWorkflowScriptInput,

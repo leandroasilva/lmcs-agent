@@ -9,6 +9,7 @@ import type {
 } from "@lmcstools/core";
 import {
   isImportedAgentSessionMessageId,
+  AgentWorkflowRun,
   OrchestrationCheckpointSummary,
   OrchestrationMessage,
   OrchestrationSession,
@@ -333,6 +334,12 @@ export function projectEvent(
   };
 
   switch (event.type) {
+    case "agent.workflow-run.created":
+    case "agent.workflow-run.updated":
+      return decodeForEvent(AgentWorkflowRun, event.payload, event.type, "payload").pipe(
+        Effect.as(nextBase),
+      );
+
     case "project.created":
       return decodeForEvent(ProjectCreatedPayload, event.payload, event.type, "payload").pipe(
         Effect.map((payload) => {

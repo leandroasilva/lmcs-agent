@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
+  type AgentWorkflowRun,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   type AuthEnvironmentScope,
@@ -27,6 +28,7 @@ import {
   CommandId,
   type DiscoveredLocalServerList,
   EventId,
+  prepareAgentWorkflowRun,
   type EditorId,
   type FileManagerRevealKind,
   type OrchestrationClientOrigin,
@@ -1815,12 +1817,101 @@ const makeWsRpcLayer = (
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
       return WsRpcGroup.of({
+        [ORCHESTRATION_WS_METHODS.getAgentWorkflowRuns]: (input) =>
+          observeRpcEffect(
+            ORCHESTRATION_WS_METHODS.getAgentWorkflowRuns,
+            Effect.gen(function* () {
+              const headSequence = yield* orchestrationEngine.latestSequence;
+              const page = yield* Stream.runCollect(
+                orchestrationEngine.readProjectEvents({
+                  projectId: input.projectId,
+                  fromSequenceExclusive: input.afterSequence,
+                  toSequenceInclusive: headSequence,
+                  limit: input.limit,
+                }),
+              ).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationGetSnapshotError({
+                      message: "Failed to read workflow runs for this project.",
+                      cause,
+                    }),
+                ),
+              );
+              const events = [...page];
+              const latestRuns = new Map<string, AgentWorkflowRun>();
+              for (const event of events) {
+                if (
+                  event.type === "agent.workflow-run.created" ||
+                  event.type === "agent.workflow-run.updated"
+                ) {
+                  latestRuns.set(event.payload.id, event.payload);
+                }
+              }
+              return {
+                runs: [...latestRuns.values()].map((run) => ({
+                  id: run.id,
+                  projectId: run.projectId,
+                  workflowId: run.workflowId,
+                  workflowName: run.workflowName,
+                  status: run.status,
+                  currentStepIndex: run.currentStepIndex,
+                  steps: run.steps.map((step) => ({
+                    id: step.id,
+                    name: step.name,
+                    agentProfileId: step.agentProfileId,
+                    status: step.status,
+                    ...(step.threadId ? { threadId: step.threadId } : {}),
+                    ...(step.error ? { error: step.error } : {}),
+                    ...(step.startedAt ? { startedAt: step.startedAt } : {}),
+                    ...(step.finishedAt ? { finishedAt: step.finishedAt } : {}),
+                  })),
+                  createdAt: run.createdAt,
+                  updatedAt: run.updatedAt,
+                  ...(run.finishedAt ? { finishedAt: run.finishedAt } : {}),
+                })),
+                nextSequence: events.at(-1)?.sequence ?? input.afterSequence,
+                hasMore: events.length === input.limit,
+              };
+            }),
+          ),
         [ORCHESTRATION_WS_METHODS.dispatchCommand]: (command) =>
           observeRpcEffect(
             ORCHESTRATION_WS_METHODS.dispatchCommand,
             Effect.gen(function* () {
               yield* ProjectCloneTracker.rejectCommandsDuringClone(projectCloneTracker, command);
-              const normalizedCommand = yield* normalizeDispatchCommand(command);
+              let normalizedCommand = yield* normalizeDispatchCommand(command);
+              if (normalizedCommand.type === "agent.workflow-run.start") {
+                const startCommand = normalizedCommand;
+                const settings = yield* serverSettings.getSettings;
+                const workflow = settings.agentWorkflows.find(
+                  (candidate) => candidate.id === startCommand.workflowId,
+                );
+                if (!workflow) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "The selected workflow is unavailable.",
+                  });
+                }
+                const prepared = prepareAgentWorkflowRun({
+                  id: startCommand.runId,
+                  projectId: startCommand.projectId,
+                  workflow,
+                  agentProfiles: settings.agentProfiles,
+                  createdAt: startCommand.createdAt,
+                });
+                if (!prepared.ok) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: `The selected workflow cannot start: ${prepared.reason}${prepared.stepId ? ` (step ${prepared.stepId})` : ""}.`,
+                  });
+                }
+                normalizedCommand = {
+                  type: "agent.workflow-run.create",
+                  commandId: startCommand.commandId,
+                  projectId: startCommand.projectId,
+                  run: prepared.run,
+                  createdAt: startCommand.createdAt,
+                };
+              }
               // Archive removes the thread from the client, so this transport
               // closes its session and terminals after the command lands.
               // Settlement cleanup is driven by thread.settled events in the
