@@ -483,7 +483,7 @@ export function AgentsPage() {
         ) : section === "workflows" ? (
           <AgentWorkflowsPanel
             workflows={workflows}
-            agents={agents}
+            agents={allAgents}
             workspaceOptions={visibleWorkspaceOptions}
             workspaceId={activeWorkspaceId}
             disabled={importing}
@@ -502,7 +502,9 @@ export function AgentsPage() {
               })
             }
             onOpenStep={(agentProfileId, task) => {
-              const agent = agents.find((item) => item.id === agentProfileId && !item.archivedAt);
+              const agent = allAgents.find(
+                (item) => item.id === agentProfileId && !item.archivedAt,
+              );
               if (agent) void openAgentChat(agent, task);
             }}
           />

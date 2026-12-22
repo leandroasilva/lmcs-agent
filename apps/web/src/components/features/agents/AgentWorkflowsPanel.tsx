@@ -131,7 +131,7 @@ export function AgentWorkflowsPanel({
       description: draft.description.trim(),
       trigger: "manual",
       enabled: current?.enabled ?? true,
-      workspaceId: draft.workspaceId,
+      workspaceId: draft.workspaceId ?? workspaceId,
       steps: draft.steps.map((step) => ({
         ...step,
         name: step.name.trim(),
