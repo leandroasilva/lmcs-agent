@@ -36,6 +36,7 @@ import {
 export const ORCHESTRATION_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
   getAgentWorkflowRuns: "orchestration.getAgentWorkflowRuns",
+  subscribeAgentWorkflowRuns: "orchestration.subscribeAgentWorkflowRuns",
   getWorkflowScript: "orchestration.getWorkflowScript",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
@@ -2386,6 +2387,12 @@ export const OrchestrationGetAgentWorkflowRunsResult = Schema.Struct({
 export type OrchestrationGetAgentWorkflowRunsResult =
   typeof OrchestrationGetAgentWorkflowRunsResult.Type;
 
+export const OrchestrationSubscribeAgentWorkflowRunsInput = Schema.Struct({
+  projectId: ProjectId,
+});
+export type OrchestrationSubscribeAgentWorkflowRunsInput =
+  typeof OrchestrationSubscribeAgentWorkflowRunsInput.Type;
+
 export const OrchestrationThreadSearchMatch = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -2456,6 +2463,10 @@ export const OrchestrationRpcSchemas = {
   getAgentWorkflowRuns: {
     input: OrchestrationGetAgentWorkflowRunsInput,
     output: OrchestrationGetAgentWorkflowRunsResult,
+  },
+  subscribeAgentWorkflowRuns: {
+    input: OrchestrationSubscribeAgentWorkflowRunsInput,
+    output: AgentWorkflowRunSummary,
   },
   getWorkflowScript: {
     input: OrchestrationGetWorkflowScriptInput,

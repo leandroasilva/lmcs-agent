@@ -41,6 +41,8 @@
     "projectRunsEmpty": "Nenhuma execução de workflow neste projeto.",
     "projectRunsPageEmpty": "Nenhuma execução nesta página do histórico do projeto.",
     "runStepCount": "{{count}} etapas",
+    "runProgress": "Etapa {{current}} de {{total}}",
+    "openRunStepThread": "Abrir conversa",
     "runStatus.queued": "Na fila",
     "runStatus.running": "Em execução",
     "runStatus.succeeded": "Concluída",

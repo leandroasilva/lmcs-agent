@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, TextInput, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/unstable/reactivity";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import {
+  type EnvironmentId,
   ProviderInstanceId,
   resolveAgentWorkflowStepLaunchability,
   type AgentWorkflowRunSummary,
@@ -45,6 +48,7 @@ type Draft = {
 type WorkflowDraft = {
   name: string;
   description: string;
+  workspaceId: string;
   steps: Array<Pick<AgentWorkflowStep, "id" | "name" | "agentProfileId" | "task">>;
 };
 const emptyDraft: Draft = {
@@ -56,6 +60,28 @@ const emptyDraft: Draft = {
   workspaceId: "agent-workspace-default",
 };
 const DEFAULT_AGENT_WORKSPACE_ID = "agent-workspace-default";
+const workflowRunProjectKey = (environmentId: string, projectId: string) =>
+  `${environmentId}:${projectId}`;
+
+function WorkflowRunEventsBridge({
+  environmentId,
+  projectId,
+  onRun,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly onRun: (projectKey: string, run: AgentWorkflowRunSummary) => void;
+}) {
+  const result = useAtomValue(
+    projectEnvironment.agentWorkflowRunEvents({ environmentId, input: { projectId } }),
+  );
+  useEffect(() => {
+    if (AsyncResult.isSuccess(result)) {
+      onRun(workflowRunProjectKey(environmentId, projectId), result.value);
+    }
+  }, [onRun, result]);
+  return null;
+}
 
 export function SettingsAgentsRouteScreen() {
   const { t } = useTranslation();
@@ -87,6 +113,7 @@ export function SettingsAgentsRouteScreen() {
   const [workflowDraft, setWorkflowDraft] = useState<WorkflowDraft>({
     name: "",
     description: "",
+    workspaceId: DEFAULT_AGENT_WORKSPACE_ID,
     steps: [],
   });
   const [pending, setPending] = useState(false);
@@ -95,9 +122,12 @@ export function SettingsAgentsRouteScreen() {
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
   const [workspaceNameDraft, setWorkspaceNameDraft] = useState("");
   const [runsByProject, setRunsByProject] = useState<Record<string, AgentWorkflowRunSummary[]>>({});
+  const [hasMoreRunsByProject, setHasMoreRunsByProject] = useState<Record<string, boolean>>({});
   const [runsLoading, setRunsLoading] = useState(false);
   const [runsError, setRunsError] = useState(false);
   const [startingRunKey, setStartingRunKey] = useState<string | null>(null);
+  const runCursors = useRef<Record<string, number>>({});
+  const runsRequestInFlight = useRef(false);
   const queryWorkflowRuns = useAtomQueryRunner(projectEnvironment.agentWorkflowRuns, {
     reportFailure: false,
   });
@@ -126,6 +156,7 @@ export function SettingsAgentsRouteScreen() {
     (profile) => (profile.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID) === activeWorkspaceId,
   );
   const activeProfiles = workspaceProfiles.filter((profile) => !profile.archivedAt);
+  const availableWorkflowProfiles = profiles.filter((profile) => !profile.archivedAt);
   const providerOptions = (target?.environment.serverConfig.providers ?? []).filter(
     (provider) =>
       provider.enabled &&
@@ -159,37 +190,123 @@ export function SettingsAgentsRouteScreen() {
   const activeWorkflows = workspaceWorkflows.filter((workflow) => !workflow.archivedAt);
 
   const loadRuns = useCallback(async () => {
-    if (!targetEnvironmentId) return;
+    if (!targetEnvironmentId || runsRequestInFlight.current) return;
+    runsRequestInFlight.current = true;
     setRunsLoading(true);
     setRunsError(false);
     try {
       const results = await Promise.all(
         defaultProjects.map(async (project) => {
+          const projectKey = workflowRunProjectKey(project.environmentId, project.id);
+          const afterSequence = runCursors.current[projectKey] ?? 0;
           const result = await queryWorkflowRuns({
             environmentId: project.environmentId,
-            input: { projectId: project.id, afterSequence: 0, limit: 500 },
+            input: { projectId: project.id, afterSequence, limit: 500 },
           });
-          return { projectId: project.id, result };
+          return { projectId: project.id, projectKey, afterSequence, result };
         }),
       );
-      const nextRuns: Record<string, AgentWorkflowRunSummary[]> = {};
-      for (const { projectId, result } of results) {
-        if (result._tag !== "Success") throw new Error("workflow-runs-query-failed");
-        nextRuns[projectId] = [...result.value.runs].sort((a, b) =>
-          b.createdAt.localeCompare(a.createdAt),
-        );
+      if (results.some(({ result }) => result._tag !== "Success")) {
+        throw new Error("workflow-runs-query-failed");
       }
-      setRunsByProject(nextRuns);
+      const nextRuns: Record<string, AgentWorkflowRunSummary[]> = {};
+      const incrementalRuns: Record<string, AgentWorkflowRunSummary[]> = {};
+      const nextHasMore: Record<string, boolean> = {};
+      for (const { projectId, projectKey, afterSequence, result } of results) {
+        if (result._tag !== "Success") throw new Error("workflow-runs-query-failed");
+        runCursors.current[projectKey] = result.value.nextSequence;
+        nextHasMore[projectKey] = result.value.hasMore;
+        if (afterSequence > 0) {
+          incrementalRuns[projectKey] = [...result.value.runs];
+        } else {
+          nextRuns[projectKey] = [...result.value.runs];
+        }
+      }
+      setRunsByProject((current) => {
+        const merged = { ...current, ...nextRuns };
+        for (const [projectId, newRuns] of Object.entries(incrementalRuns)) {
+          const latestById = new Map((current[projectId] ?? []).map((run) => [run.id, run]));
+          for (const run of newRuns) latestById.set(run.id, run);
+          merged[projectId] = [...latestById.values()];
+        }
+        for (const projectId of Object.keys(merged)) {
+          merged[projectId]!.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        }
+        return merged;
+      });
+      setHasMoreRunsByProject((current) => ({ ...current, ...nextHasMore }));
     } catch {
       setRunsError(true);
     } finally {
+      runsRequestInFlight.current = false;
       setRunsLoading(false);
     }
   }, [defaultProjects, queryWorkflowRuns, targetEnvironmentId]);
 
+  const loadMoreRuns = async (project: (typeof defaultProjects)[number]) => {
+    if (runsRequestInFlight.current) return;
+    runsRequestInFlight.current = true;
+    const projectKey = workflowRunProjectKey(project.environmentId, project.id);
+    const afterSequence = runCursors.current[projectKey] ?? 0;
+    setRunsLoading(true);
+    setRunsError(false);
+    try {
+      const result = await queryWorkflowRuns({
+        environmentId: project.environmentId,
+        input: { projectId: project.id, afterSequence, limit: 500 },
+      });
+      if (result._tag !== "Success") throw new Error("workflow-runs-page-query-failed");
+      runCursors.current[projectKey] = result.value.nextSequence;
+      setHasMoreRunsByProject((current) => ({
+        ...current,
+        [projectKey]: result.value.hasMore,
+      }));
+      setRunsByProject((current) => {
+        const latestById = new Map((current[projectKey] ?? []).map((run) => [run.id, run]));
+        for (const run of result.value.runs) latestById.set(run.id, run);
+        return {
+          ...current,
+          [projectKey]: [...latestById.values()].sort((a, b) =>
+            b.createdAt.localeCompare(a.createdAt),
+          ),
+        };
+      });
+    } catch {
+      setRunsError(true);
+    } finally {
+      runsRequestInFlight.current = false;
+      setRunsLoading(false);
+    }
+  };
+
+  const applyLiveRun = useCallback((projectKey: string, run: AgentWorkflowRunSummary) => {
+    setRunsByProject((current) => {
+      const latestById = new Map((current[projectKey] ?? []).map((item) => [item.id, item]));
+      const existing = latestById.get(run.id);
+      if (!existing || run.updatedAt >= existing.updatedAt) latestById.set(run.id, run);
+      return {
+        ...current,
+        [projectKey]: [...latestById.values()].sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt),
+        ),
+      };
+    });
+  }, []);
+
   useEffect(() => {
     if (section === "runs") void loadRuns();
   }, [loadRuns, section]);
+
+  const hasActiveRuns = defaultProjects.some((project) =>
+    (runsByProject[workflowRunProjectKey(project.environmentId, project.id)] ?? []).some(
+      (run) => run.status === "queued" || run.status === "running",
+    ),
+  );
+  useEffect(() => {
+    if (section !== "runs" || !hasActiveRuns) return;
+    const timer = setTimeout(() => void loadRuns(), 5_000);
+    return () => clearTimeout(timer);
+  }, [hasActiveRuns, loadRuns, runsByProject, section]);
 
   const startWorkflow = async (projectId: ProjectId, workflow: AgentWorkflow) => {
     if (!target) return;
@@ -399,6 +516,7 @@ export function SettingsAgentsRouteScreen() {
     setWorkflowDraft({
       name: workflow.name,
       description: workflow.description,
+      workspaceId: workflow.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID,
       steps: workflow.steps.map((step) => ({ ...step })),
     });
   };
@@ -422,7 +540,7 @@ export function SettingsAgentsRouteScreen() {
       description: workflowDraft.description.trim(),
       trigger: "manual",
       enabled: existing?.enabled ?? true,
-      workspaceId: existing?.workspaceId ?? activeWorkspaceId,
+      workspaceId: workflowDraft.workspaceId,
       steps: workflowDraft.steps.map((step, index) => ({
         id: step.id || uuidv4(),
         name: step.name.trim() || `${t("settings.agents.step")} ${index + 1}`,
@@ -441,6 +559,7 @@ export function SettingsAgentsRouteScreen() {
       setWorkflowDraft({
         name: "",
         description: "",
+        workspaceId: activeWorkspaceId,
         steps: [],
       });
     }
@@ -619,7 +738,12 @@ export function SettingsAgentsRouteScreen() {
               setEditingId(null);
               setEditingWorkflowId(null);
               setDraft({ ...emptyDraft, workspaceId: DEFAULT_AGENT_WORKSPACE_ID });
-              setWorkflowDraft({ name: "", description: "", steps: [] });
+              setWorkflowDraft({
+                name: "",
+                description: "",
+                workspaceId: DEFAULT_AGENT_WORKSPACE_ID,
+                steps: [],
+              });
             });
           },
         },
@@ -752,7 +876,12 @@ export function SettingsAgentsRouteScreen() {
                         setEditingId(null);
                         setEditingWorkflowId(null);
                         setDraft({ ...emptyDraft, workspaceId: workspace.id });
-                        setWorkflowDraft({ name: "", description: "", steps: [] });
+                        setWorkflowDraft({
+                          name: "",
+                          description: "",
+                          workspaceId: workspace.id,
+                          steps: [],
+                        });
                       }}
                       className={`rounded-full px-3 py-2 ${workspace.id === activeWorkspaceId ? "bg-accent" : "bg-background"}`}
                     >
@@ -858,6 +987,23 @@ export function SettingsAgentsRouteScreen() {
                       </Text>
                     </Pressable>
                   </View>
+                  {runsError && Object.keys(runsByProject).length > 0 ? (
+                    <View className="flex-row flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                      <Text className="flex-1 text-sm text-danger">
+                        {t("settings.agents.runsLoadFailed")}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={runsLoading}
+                        onPress={() => void loadRuns()}
+                        className="rounded-full bg-accent px-4 py-2"
+                      >
+                        <Text className="text-sm text-accent-foreground">
+                          {t("settings.agents.retryRuns")}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                   {runsLoading && Object.keys(runsByProject).length === 0 ? (
                     <Text className="p-4 text-sm text-foreground-muted">
                       {t("settings.agents.runsLoading")}
@@ -884,12 +1030,22 @@ export function SettingsAgentsRouteScreen() {
                     </Text>
                   ) : (
                     defaultProjects.map((project) => {
-                      const projectRuns = runsByProject[project.id] ?? [];
+                      const projectRuns =
+                        runsByProject[workflowRunProjectKey(project.environmentId, project.id)] ??
+                        [];
+                      const projectKey = workflowRunProjectKey(project.environmentId, project.id);
                       const runnableWorkflows = activeWorkflows.filter(
                         (workflow) => workflow.enabled !== false,
                       );
                       return (
                         <SettingsSection key={project.id} title={project.title}>
+                          {section === "runs" ? (
+                            <WorkflowRunEventsBridge
+                              environmentId={project.environmentId}
+                              projectId={project.id}
+                              onRun={applyLiveRun}
+                            />
+                          ) : null}
                           {runnableWorkflows.length > 0 ? (
                             <View className="flex-row flex-wrap gap-2 px-4 py-3">
                               {runnableWorkflows.map((workflow) => {
@@ -928,9 +1084,14 @@ export function SettingsAgentsRouteScreen() {
                                     </Text>
                                     <Text className="mt-1 text-xs text-foreground-muted">
                                       {t(`settings.agents.runStatus.${run.status}`)} ·{" "}
-                                      {t("settings.agents.runStepCount", {
-                                        count: run.steps.length,
-                                      })}
+                                      {run.status === "running" && run.currentStepIndex !== null
+                                        ? t("settings.agents.runProgress", {
+                                            current: run.currentStepIndex + 1,
+                                            total: run.steps.length,
+                                          })
+                                        : t("settings.agents.runStepCount", {
+                                            count: run.steps.length,
+                                          })}
                                     </Text>
                                   </View>
                                   <Text className="text-xs text-foreground-muted">
@@ -978,6 +1139,20 @@ export function SettingsAgentsRouteScreen() {
                               </View>
                             ))
                           )}
+                          {hasMoreRunsByProject[projectKey] ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={runsLoading}
+                              onPress={() => void loadMoreRuns(project)}
+                              className="self-start rounded-full bg-card px-4 py-2"
+                            >
+                              <Text className="text-sm text-foreground">
+                                {runsLoading
+                                  ? t("settings.agents.runsLoading")
+                                  : t("settings.agents.loadMoreRuns")}
+                              </Text>
+                            </Pressable>
+                          ) : null}
                         </SettingsSection>
                       );
                     })
@@ -987,7 +1162,7 @@ export function SettingsAgentsRouteScreen() {
                 <>
                   <View className="rounded-xl border border-border bg-card p-4">
                     <Text className="text-sm text-foreground-muted">
-                      {t("settings.agents.workflowExecutionUnavailable")}
+                      {t("settings.agents.workflowSequentialExecution")}
                     </Text>
                   </View>
                   <SettingsSection title={t("settings.agents.workflows")}>
@@ -1252,6 +1427,27 @@ export function SettingsAgentsRouteScreen() {
                             setWorkflowDraft({ ...workflowDraft, description })
                           }
                         />
+                        <Text className="px-4 pt-2 text-sm text-foreground-muted">
+                          {t("settings.agents.agentWorkspace")}
+                        </Text>
+                        <View className="flex-row flex-wrap gap-2 px-4 pb-2">
+                          {visibleWorkspaceOptions.map((workspace) => (
+                            <Pressable
+                              key={workspace.id}
+                              accessibilityRole="button"
+                              accessibilityState={{
+                                selected: workflowDraft.workspaceId === workspace.id,
+                              }}
+                              disabled={pending}
+                              onPress={() =>
+                                setWorkflowDraft({ ...workflowDraft, workspaceId: workspace.id })
+                              }
+                              className={`rounded-full px-3 py-2 ${workflowDraft.workspaceId === workspace.id ? "bg-accent" : "bg-card"}`}
+                            >
+                              <Text className="text-sm text-foreground">{workspace.name}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
                         {workflowDraft.steps.map((step, index) => (
                           <View key={step.id} className="gap-2 border-t border-border py-3">
                             <View className="flex-row items-center gap-3 px-4">
@@ -1339,7 +1535,7 @@ export function SettingsAgentsRouteScreen() {
                                   {t("settings.agents.unavailableAgent")}
                                 </Text>
                               ) : null}
-                              {workspaceProfiles
+                              {profiles
                                 .filter(
                                   (profile) =>
                                     Boolean(profile.archivedAt) &&
@@ -1357,7 +1553,7 @@ export function SettingsAgentsRouteScreen() {
                                     </Text>
                                   </Pressable>
                                 ))}
-                              {activeProfiles.map((profile) => (
+                              {availableWorkflowProfiles.map((profile) => (
                                 <Pressable
                                   key={profile.id}
                                   accessibilityRole="button"
@@ -1397,9 +1593,12 @@ export function SettingsAgentsRouteScreen() {
                         ))}
                         <Pressable
                           accessibilityRole="button"
-                          disabled={workflowDraft.steps.length >= 20 || activeProfiles.length === 0}
+                          disabled={
+                            workflowDraft.steps.length >= 20 ||
+                            availableWorkflowProfiles.length === 0
+                          }
                           onPress={() => {
-                            const firstActiveProfile = activeProfiles[0];
+                            const firstActiveProfile = availableWorkflowProfiles[0];
                             if (!firstActiveProfile) return;
                             setWorkflowDraft({
                               ...workflowDraft,
@@ -1420,7 +1619,7 @@ export function SettingsAgentsRouteScreen() {
                             {t("settings.agents.addStep")}
                           </Text>
                         </Pressable>
-                        {activeProfiles.length === 0 ? (
+                        {availableWorkflowProfiles.length === 0 ? (
                           <Text className="px-4 text-xs text-foreground-muted">
                             {t("settings.agents.needActiveProfileForStep")}
                           </Text>
@@ -1457,6 +1656,7 @@ export function SettingsAgentsRouteScreen() {
                                 setWorkflowDraft({
                                   name: "",
                                   description: "",
+                                  workspaceId: activeWorkspaceId,
                                   steps: [],
                                 });
                               }}

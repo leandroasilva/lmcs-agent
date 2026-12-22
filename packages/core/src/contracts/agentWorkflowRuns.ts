@@ -90,6 +90,30 @@ export const AgentWorkflowRunSummary = Schema.Struct({
 });
 export type AgentWorkflowRunSummary = typeof AgentWorkflowRunSummary.Type;
 
+export function summarizeAgentWorkflowRun(run: AgentWorkflowRun): AgentWorkflowRunSummary {
+  return {
+    id: run.id,
+    projectId: run.projectId,
+    workflowId: run.workflowId,
+    workflowName: run.workflowName,
+    status: run.status,
+    currentStepIndex: run.currentStepIndex,
+    steps: run.steps.map((step) => ({
+      id: step.id,
+      name: step.name,
+      agentProfileId: step.agentProfileId,
+      status: step.status,
+      ...(step.threadId ? { threadId: step.threadId } : {}),
+      ...(step.error ? { error: step.error } : {}),
+      ...(step.startedAt ? { startedAt: step.startedAt } : {}),
+      ...(step.finishedAt ? { finishedAt: step.finishedAt } : {}),
+    })),
+    createdAt: run.createdAt,
+    updatedAt: run.updatedAt,
+    ...(run.finishedAt ? { finishedAt: run.finishedAt } : {}),
+  };
+}
+
 export const AgentWorkflowRunEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("run.started"), at: IsoDateTime }),
   Schema.Struct({

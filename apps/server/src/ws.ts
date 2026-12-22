@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -29,6 +30,7 @@ import {
   type DiscoveredLocalServerList,
   EventId,
   prepareAgentWorkflowRun,
+  summarizeAgentWorkflowRun,
   type EditorId,
   type FileManagerRevealKind,
   type OrchestrationClientOrigin,
@@ -1874,6 +1876,25 @@ const makeWsRpcLayer = (
                 hasMore: events.length === input.limit,
               };
             }),
+          ),
+        [ORCHESTRATION_WS_METHODS.subscribeAgentWorkflowRuns]: (input) =>
+          observeRpcStreamEffect(
+            ORCHESTRATION_WS_METHODS.subscribeAgentWorkflowRuns,
+            Effect.map(orchestrationEngine.subscribeDomainEvents, (events) =>
+              events.pipe(
+                Stream.filterMap((event) => {
+                  if (
+                    (event.type === "agent.workflow-run.created" ||
+                      event.type === "agent.workflow-run.updated") &&
+                    event.payload.projectId === input.projectId
+                  ) {
+                    return Result.succeed(summarizeAgentWorkflowRun(event.payload));
+                  }
+                  return Result.failVoid;
+                }),
+              ),
+            ),
+            { "rpc.aggregate": "orchestration" },
           ),
         [ORCHESTRATION_WS_METHODS.dispatchCommand]: (command) =>
           observeRpcEffect(

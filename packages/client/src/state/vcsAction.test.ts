@@ -67,6 +67,12 @@ const result: GitRunStackedActionResult = {
   pr: {
     status: "skipped_not_requested",
   },
+  sync: {
+    status: "skipped_not_requested",
+  },
+  merge: {
+    status: "skipped_not_requested",
+  },
   toast: {
     title: "Changes pushed",
     cta: {

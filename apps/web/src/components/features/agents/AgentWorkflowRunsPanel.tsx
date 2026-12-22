@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/unstable/reactivity";
 import { useTranslation } from "react-i18next";
 import type {
   AgentWorkflow,
@@ -6,11 +9,14 @@ import type {
   EnvironmentId,
   ProjectId,
 } from "@lmcstools/core";
+import { ThreadId } from "@lmcstools/core";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { projectEnvironment } from "~/state/projects";
 import { randomUUID } from "../../../lib/utils";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { scopeThreadRef } from "@lmcstools/client/environment";
+import { buildThreadRouteParams } from "../../../threadRoutes";
 import { Button } from "../../ui/button";
 
 function WorkflowRunsForProject({
@@ -25,9 +31,13 @@ function WorkflowRunsForProject({
   workflows: readonly AgentWorkflow[];
 }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const queryRuns = useAtomQueryRunner(projectEnvironment.agentWorkflowRuns, {
     reportFailure: false,
   });
+  const runEvent = useAtomValue(
+    projectEnvironment.agentWorkflowRunEvents({ environmentId, input: { projectId } }),
+  );
   const startRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
     reportFailure: false,
   });
@@ -38,32 +48,41 @@ function WorkflowRunsForProject({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
+  const requestInFlight = useRef(false);
 
   const loadPage = useCallback(
     async (afterSequence: number, replace: boolean) => {
+      if (requestInFlight.current) return;
+      requestInFlight.current = true;
       setLoading(true);
       setError(null);
-      const result = await queryRuns({
-        environmentId,
-        input: { projectId, afterSequence, limit: 500 },
-      });
-      if (result._tag === "Success") {
-        setRuns((current) => {
-          if (replace) return [...result.value.runs];
-          const latestById = new Map(current.map((run) => [run.id, run]));
-          for (const run of result.value.runs) latestById.set(run.id, run);
-          return [...latestById.values()];
+      try {
+        const result = await queryRuns({
+          environmentId,
+          input: { projectId, afterSequence, limit: 500 },
         });
-        setCursor(result.value.nextSequence);
-        setHasMore(result.value.hasMore);
-      } else {
-        setError(
-          result._tag === "Failure"
-            ? formatEnvironmentQueryError(result.cause)
-            : t("agents.runsLoadFailedGeneric"),
-        );
+        if (result._tag === "Success") {
+          setRuns((current) => {
+            if (replace) return [...result.value.runs];
+            const latestById = new Map(current.map((run) => [run.id, run]));
+            for (const run of result.value.runs) latestById.set(run.id, run);
+            return [...latestById.values()];
+          });
+          setCursor(result.value.nextSequence);
+          setHasMore(result.value.hasMore);
+        } else {
+          setError(
+            result._tag === "Failure"
+              ? formatEnvironmentQueryError(result.cause)
+              : t("agents.runsLoadFailedGeneric"),
+          );
+        }
+      } catch {
+        setError(t("agents.runsLoadFailedGeneric"));
+      } finally {
+        requestInFlight.current = false;
+        setLoading(false);
       }
-      setLoading(false);
     },
     [environmentId, projectId, queryRuns, t],
   );
@@ -90,6 +109,25 @@ function WorkflowRunsForProject({
   useEffect(() => {
     void loadPage(0, true);
   }, [loadPage]);
+
+  useEffect(() => {
+    if (!AsyncResult.isSuccess(runEvent)) return;
+    const incoming = runEvent.value;
+    setRuns((current) => {
+      const latestById = new Map(current.map((run) => [run.id, run]));
+      const existing = latestById.get(incoming.id);
+      if (!existing || incoming.updatedAt >= existing.updatedAt)
+        latestById.set(incoming.id, incoming);
+      return [...latestById.values()];
+    });
+  }, [runEvent]);
+
+  const hasActiveRuns = runs.some((run) => run.status === "queued" || run.status === "running");
+  useEffect(() => {
+    if (!hasActiveRuns) return;
+    const timer = window.setTimeout(() => void loadPage(cursor, false), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [cursor, hasActiveRuns, loadPage, runs]);
 
   return (
     <section className="space-y-2" aria-label={projectTitle}>
@@ -153,7 +191,12 @@ function WorkflowRunsForProject({
                     <p className="truncate text-sm font-medium">{run.workflowName}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {t(`agents.runStatus.${run.status}`)} ·{" "}
-                      {t("agents.runStepCount", { count: run.steps.length })}
+                      {run.status === "running" && run.currentStepIndex !== null
+                        ? t("agents.runProgress", {
+                            current: run.currentStepIndex + 1,
+                            total: run.steps.length,
+                          })
+                        : t("agents.runStepCount", { count: run.steps.length })}
                     </p>
                   </div>
                   <time className="shrink-0 text-xs text-muted-foreground" dateTime={run.createdAt}>
@@ -168,6 +211,22 @@ function WorkflowRunsForProject({
                         {t(`agents.runStepStatus.${step.status}`)}
                       </span>
                       {step.error ? <p className="mt-1 text-destructive">{step.error}</p> : null}
+                      {step.threadId ? (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() =>
+                            void navigate({
+                              to: "/$environmentId/$threadId",
+                              params: buildThreadRouteParams(
+                                scopeThreadRef(environmentId, ThreadId.make(step.threadId!)),
+                              ),
+                            })
+                          }
+                        >
+                          {t("agents.openRunStepThread")}
+                        </Button>
+                      ) : null}
                     </li>
                   ))}
                 </ol>

@@ -12,6 +12,7 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import {
   type CreateProjectInput,
@@ -68,6 +69,11 @@ export function createProjectEnvironmentAtoms<R, E>(
       tag: ORCHESTRATION_WS_METHODS.getAgentWorkflowRuns,
       staleTimeMs: 5_000,
       idleTtlMs: 60_000,
+    }),
+    agentWorkflowRunEvents: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:agent-workflow-runs:events",
+      tag: ORCHESTRATION_WS_METHODS.subscribeAgentWorkflowRuns,
+      idleTtlMs: 0,
     }),
     searchEntries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:projects:search-entries",
