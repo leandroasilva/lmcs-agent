@@ -13,7 +13,7 @@ import {
   providerInstallationFailed,
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
-  providerPackageManagerSupportsAllowBuild,
+  providerPackageManagerSupportsLifecycleAllowlist,
 } from "./providerInstallation.ts";
 import { runProviderPackageCommand } from "./providerPackageCommand.ts";
 
@@ -43,18 +43,27 @@ describe("providerPackageManagerFromLockKey", () => {
   });
 });
 
-describe("providerPackageManagerSupportsAllowBuild", () => {
-  it("enables pnpm's build allowlist only for supported versions", () => {
-    expect(providerPackageManagerSupportsAllowBuild("9.15.9")).toBe(false);
-    expect(providerPackageManagerSupportsAllowBuild("10.4.0")).toBe(true);
-    expect(providerPackageManagerSupportsAllowBuild("11.10.0")).toBe(true);
-    expect(providerPackageManagerSupportsAllowBuild("unknown")).toBe(false);
+describe("providerPackageManagerSupportsLifecycleAllowlist", () => {
+  it("enables lifecycle allowlists only for supported npm and pnpm versions", () => {
+    expect(providerPackageManagerSupportsLifecycleAllowlist("pnpm", "9.15.9")).toBe(false);
+    expect(providerPackageManagerSupportsLifecycleAllowlist("pnpm", "10.4.0")).toBe(true);
+    expect(providerPackageManagerSupportsLifecycleAllowlist("pnpm", "11.10.0")).toBe(true);
+    expect(providerPackageManagerSupportsLifecycleAllowlist("npm", "10.8.2")).toBe(false);
+    expect(providerPackageManagerSupportsLifecycleAllowlist("npm", "11.19.5")).toBe(true);
+    expect(providerPackageManagerSupportsLifecycleAllowlist("bun", "1.3.10")).toBe(false);
+    expect(providerPackageManagerSupportsLifecycleAllowlist("npm", "unknown")).toBe(false);
   });
 });
 
 describe("providerInstallationCommand", () => {
   it("uses each package manager's global install and removal commands", () => {
     expect(providerInstallationCommand("npm", "install", "@openai/codex")).toEqual([
+      "install",
+      "--global",
+      "--allow-scripts=@openai/codex",
+      "@openai/codex",
+    ]);
+    expect(providerInstallationCommand("npm", "install", "@openai/codex", false)).toEqual([
       "install",
       "--global",
       "@openai/codex",

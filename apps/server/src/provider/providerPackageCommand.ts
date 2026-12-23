@@ -6,7 +6,7 @@ import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawne
 
 import {
   providerInstallationCommand,
-  providerPackageManagerSupportsAllowBuild,
+  providerPackageManagerSupportsLifecycleAllowlist,
   type ProviderPackageManager,
 } from "./providerInstallation.ts";
 
@@ -33,13 +33,18 @@ export const runProviderPackageCommand = Effect.fn("runProviderPackageCommand")(
   action: "install" | "remove",
   packageName: string,
 ) {
-  let pnpmSupportsAllowBuild = true;
-  if (manager === "pnpm" && action === "install") {
+  let supportsLifecycleAllowlist = false;
+  if ((manager === "npm" || manager === "pnpm") && action === "install") {
     const version = yield* readPackageManagerVersion(spawner, manager);
     if (!version) return -1;
-    pnpmSupportsAllowBuild = providerPackageManagerSupportsAllowBuild(version);
+    supportsLifecycleAllowlist = providerPackageManagerSupportsLifecycleAllowlist(manager, version);
   }
-  const args = providerInstallationCommand(manager, action, packageName, pnpmSupportsAllowBuild);
+  const args = providerInstallationCommand(
+    manager,
+    action,
+    packageName,
+    supportsLifecycleAllowlist,
+  );
   const resolved = yield* resolveSpawnCommand(manager, args);
   const child = yield* spawner.spawn(
     ChildProcess.make(resolved.command, resolved.args, { shell: resolved.shell }),

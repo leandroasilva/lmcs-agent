@@ -10,9 +10,13 @@ export const providerInstallationPackage = (driver: ProviderDriverKind) => packa
 
 export type ProviderPackageManager = "npm" | "bun" | "pnpm" | "vp";
 
-export const providerPackageManagerSupportsAllowBuild = (version: string) => {
+export const providerPackageManagerSupportsLifecycleAllowlist = (
+  manager: ProviderPackageManager,
+  version: string,
+) => {
   const majorVersion = Number.parseInt(version.split(".")[0] ?? "", 10);
-  return Number.isFinite(majorVersion) && majorVersion >= 10;
+  if (!Number.isFinite(majorVersion)) return false;
+  return manager === "npm" ? majorVersion >= 11 : manager === "pnpm" && majorVersion >= 10;
 };
 
 export const providerPackageManagerFromLockKey = (
@@ -36,11 +40,16 @@ export const providerInstallationCommand = (
   manager: ProviderPackageManager,
   action: "install" | "remove",
   packageName: string,
-  pnpmSupportsAllowBuild = true,
+  supportsLifecycleAllowlist = true,
 ): ReadonlyArray<string> => {
   if (manager === "npm")
     return action === "install"
-      ? ["install", "--global", packageName]
+      ? [
+          "install",
+          "--global",
+          ...(supportsLifecycleAllowlist ? [`--allow-scripts=${packageName}`] : []),
+          packageName,
+        ]
       : ["uninstall", "--global", packageName];
   if (manager === "vp")
     return action === "install"
@@ -51,7 +60,7 @@ export const providerInstallationCommand = (
       ? [
           "add",
           "--global",
-          ...(pnpmSupportsAllowBuild ? [`--allow-build=${packageName}`] : []),
+          ...(supportsLifecycleAllowlist ? [`--allow-build=${packageName}`] : []),
           packageName,
         ]
       : ["remove", "--global", packageName];
