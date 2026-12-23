@@ -43,3 +43,12 @@ export const providerInstallationFailed = (
   state: ProviderInstallState,
   message: string,
 ): ProviderInstallState => ({ ...state, phase: "failed", message });
+
+export const providerInstallationCanCancel = (
+  state: ProviderInstallState | undefined,
+  operationId: string,
+  hasActiveFiber: boolean,
+) =>
+  hasActiveFiber &&
+  state?.operationId === operationId &&
+  (state.phase === "installing" || state.phase === "removing");

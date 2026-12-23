@@ -6,6 +6,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/unstable/process";
 import {
+  providerInstallationCanCancel,
   providerInstallationCommand,
   providerInstallationFailed,
   providerInstallationPackage,
@@ -83,6 +84,29 @@ describe("providerInstallationFailed", () => {
     expect(failed.phase).toBe("failed");
     expect(failed.message).toBe("Refresh providers and try again.");
     expect(failed.operationId).toBe("operation-1");
+  });
+});
+
+describe("providerInstallationCanCancel", () => {
+  const runningState = {
+    driver: ProviderDriverKind.make("codex"),
+    operationId: "operation-1",
+    phase: "installing" as const,
+    downloadedBytes: 0,
+    totalBytes: null,
+    version: null,
+    installedVersion: null,
+    canRemove: false,
+    message: null,
+  };
+
+  it("allows cancelling the matching active operation only", () => {
+    expect(providerInstallationCanCancel(runningState, "operation-1", true)).toBe(true);
+    expect(providerInstallationCanCancel(runningState, "other-operation", true)).toBe(false);
+    expect(providerInstallationCanCancel(runningState, "operation-1", false)).toBe(false);
+    expect(
+      providerInstallationCanCancel({ ...runningState, phase: "succeeded" }, "operation-1", true),
+    ).toBe(false);
   });
 });
 

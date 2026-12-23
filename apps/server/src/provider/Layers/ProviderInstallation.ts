@@ -20,6 +20,7 @@ import { ProviderInstanceRegistry } from "../Services/ProviderInstanceRegistry.t
 import { ProviderInstallation } from "../Services/ProviderInstallation.ts";
 import { ProviderRegistry } from "../Services/ProviderRegistry.ts";
 import {
+  providerInstallationCanCancel,
   providerInstallationFailed,
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
@@ -256,8 +257,7 @@ export const layer = Layer.effect(
           if (
             !fiber ||
             !current ||
-            current.operationId !== input.operationId ||
-            (current.phase !== "installing" && current.phase !== "removing")
+            !providerInstallationCanCancel(current, input.operationId, true)
           ) {
             return yield* new ProviderSetupError({
               instanceId: input.instanceId,
