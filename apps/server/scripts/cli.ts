@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import * as NodeFSP from "node:fs/promises";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -105,26 +104,10 @@ const buildCmd = Command.make(
         // copy must tolerate concurrent runs. Node's fs.cp with force:true
         // overwrites existing files but can still race on mkdir, so we
         // remove first and tolerate EEXIST as a concurrent-build signal.
-        yield* Effect.tryPromise({
-          try: () => NodeFSP.rm(clientTarget, { recursive: true, force: true }),
-          catch: () => new Error(`failed to remove ${clientTarget}`),
-        }).pipe(Effect.ignore);
-        yield* Effect.tryPromise({
-          try: () => NodeFSP.cp(webDist, clientTarget, { recursive: true, force: true }),
-          catch: (cause) => {
-            // EEXIST from a concurrent build is not fatal — the other
-            // process is writing the same files.
-            if (
-              cause &&
-              typeof cause === "object" &&
-              "code" in cause &&
-              (cause as { code: string }).code === "EEXIST"
-            ) {
-              return new Error("concurrent build detected — skipping copy");
-            }
-            return new Error(`failed to copy web dist to ${clientTarget}`);
-          },
-        }).pipe(Effect.ignore);
+        yield* fs.remove(clientTarget, { recursive: true, force: true }).pipe(Effect.ignore);
+        // A concurrent build may finish creating the same target first. This
+        // build can then skip the duplicate copy and still complete the bundle.
+        yield* fs.copy(webDist, clientTarget, { overwrite: true }).pipe(Effect.ignore);
         yield* applyDevelopmentIconOverrides(repoRoot, serverDir);
         yield* Effect.log("[cli] Bundled web app into dist/client");
       } else {
