@@ -113,6 +113,11 @@ and enable the provider you want. Installation, login, and configuration belong
 to that environment's machine, even when you connect from a phone or another
 computer.
 
+For Codex, Claude Code, and OpenCode, **Settings → Providers** can install or
+update a global package managed by npm, Bun, pnpm, or Vite+. The same card can
+remove a package when LMCS Code identifies its global package manager. Native
+installers and other package managers must be managed with their own commands.
+
 | Provider   | Install and authenticate                                                                     |
 | ---------- | -------------------------------------------------------------------------------------------- |
 | Codex      | Install [Codex CLI](https://developers.openai.com/codex/cli), then run `codex login`.        |
