@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProviderDriverKind } from "@lmcstools/core";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/unstable/process";
@@ -144,6 +146,46 @@ it.layer(NodeServices.layer)("provider package subprocess", (it) => {
       expect(exitCode).toBe(7);
       expect(spawned?.command).toBe("pnpm");
       expect(spawned?.args).toEqual(["add", "--global", "opencode-ai"]);
+      expect(killed).toBe(true);
+    }),
+  );
+
+  it.effect("kills the child process when the operation is interrupted", () =>
+    Effect.gen(function* () {
+      const waitingForExit = yield* Deferred.make<void>();
+      let killed = false;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(2),
+            exitCode: Deferred.succeed(waitingForExit, undefined).pipe(
+              Effect.andThen(Effect.never),
+            ),
+            isRunning: Effect.succeed(true),
+            kill: () => Effect.sync(() => (killed = true)),
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.empty,
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const operation = yield* runProviderPackageCommand(
+            spawner,
+            "npm",
+            "install",
+            "@openai/codex",
+          ).pipe(Effect.forkScoped);
+          yield* Deferred.await(waitingForExit);
+          yield* Fiber.interrupt(operation);
+        }),
+      );
       expect(killed).toBe(true);
     }),
   );
