@@ -185,7 +185,7 @@ export function signRelayAgentActivityPublishProof(input: {
   });
 }
 
-const makePublishProof = Effect.fn("makePublishProof")(function* (input: {
+const makePublishProof = Effect.fnUntraced(function* (input: {
   readonly privateKey: string;
   readonly relayIssuer: string;
   readonly environmentId: string;

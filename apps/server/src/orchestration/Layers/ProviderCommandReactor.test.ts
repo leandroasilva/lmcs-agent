@@ -424,6 +424,7 @@ describe("ProviderCommandReactor", () => {
         const engine = yield* OrchestrationEngineService;
         return {
           readEvents: engine.readEvents,
+          readProjectEvents: engine.readProjectEvents,
           readThreadEvents: engine.readThreadEvents,
           getThreadReplayStats: engine.getThreadReplayStats,
           dispatch: (command) => {
@@ -926,10 +927,7 @@ describe("ProviderCommandReactor", () => {
 
       yield* Effect.promise(() => waitFor(() => harness.sendTurn.mock.calls.length === 1));
       expect(harness.sendTurn.mock.calls[0]?.[0]).toMatchObject({
-        input: expect.stringContaining("[Terminal: build; ref=terminal-1]"),
-      });
-      expect(harness.sendTurn.mock.calls[0]?.[0]).toMatchObject({
-        input: expect.stringContaining('<context kind="terminal" id="terminal-1">'),
+        input: expect.stringContaining("[build](lmcs-context://v1/terminal/terminal-1)"),
       });
     }),
   );

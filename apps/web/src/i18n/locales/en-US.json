@@ -160,7 +160,7 @@
     "stepTaskPlaceholder": "Describe the work for this step",
     "addStep": "Add step",
     "needAgentForStep": "Restore or create an agent to add workflow steps.",
-    "manualTrigger": "Manual trigger. Execution and history are not available yet.",
+    "manualTrigger": "Start the workflow manually from the Runs tab.",
     "saveWorkflow": "Save workflow",
     "createWorkflow": "Create workflow"
   },

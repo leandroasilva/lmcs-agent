@@ -7,6 +7,7 @@
  * @module CommandCodeTextGeneration
  */
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 import { resolveSpawnCommand } from "@lmcstools/core/shell";
@@ -32,6 +33,8 @@ import {
   sanitizeThreadTitle,
 } from "./TextGenerationUtils.ts";
 import { spawnAndCollect } from "../provider/providerSnapshot.ts";
+
+const decodeJsonUnknown = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 function buildCmdAuthEnv(
   config: CommandCodeSettings,
@@ -94,23 +97,23 @@ export const makeCommandCodeTextGeneration = Effect.fn("makeCommandCodeTextGener
         }),
       ).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.catchTag("PlatformError", (error) =>
-          Effect.fail(
-            new TextGenerationError({
-              operation: params.operation,
-              detail: `Failed to spawn Command Code CLI: ${error.message ?? String(error)}`,
-              cause: error,
-            }),
-          ),
-        ),
-        Effect.catchTag("ProviderCommandNotFoundError", (error) =>
-          Effect.fail(
-            new TextGenerationError({
-              operation: params.operation,
-              detail: `Command Code CLI not found: ${error.binaryPath}`,
-            }),
-          ),
-        ),
+        Effect.catchTags({
+          PlatformError: (error) =>
+            Effect.fail(
+              new TextGenerationError({
+                operation: params.operation,
+                detail: `Failed to spawn Command Code CLI: ${error.message ?? String(error)}`,
+                cause: error,
+              }),
+            ),
+          ProviderCommandNotFoundError: (error) =>
+            Effect.fail(
+              new TextGenerationError({
+                operation: params.operation,
+                detail: `Command Code CLI not found: ${error.binaryPath}`,
+              }),
+            ),
+        }),
       );
 
       if (result.code !== 0) {
@@ -135,9 +138,11 @@ export const makeCommandCodeTextGeneration = Effect.fn("makeCommandCodeTextGener
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#")) continue;
-        try {
-          const parsed = JSON.parse(trimmed);
-          if (typeof parsed === "object" && parsed !== null) {
+        const parsed = decodeJsonUnknown(trimmed);
+        if (Option.isSome(parsed)) {
+          const value = parsed.value;
+          if (typeof value === "object" && value !== null) {
+            const parsed = value as Record<string, unknown>;
             if (
               parsed.type === "result" &&
               parsed.subtype === "success" &&
@@ -146,20 +151,18 @@ export const makeCommandCodeTextGeneration = Effect.fn("makeCommandCodeTextGener
               resultText = parsed.result;
             }
           }
-        } catch {
-          // Not JSON, skip
         }
       }
 
       // Fallback: try to parse the entire output as JSON
       if (!resultText) {
-        try {
-          const parsed = JSON.parse(rawOutput);
-          if (typeof parsed === "object" && parsed !== null && typeof parsed.result === "string") {
-            resultText = parsed.result;
+        const parsed = decodeJsonUnknown(rawOutput);
+        if (Option.isSome(parsed)) {
+          const value = parsed.value;
+          if (typeof value === "object" && value !== null) {
+            const parsedResult = (value as Record<string, unknown>).result;
+            if (typeof parsedResult === "string") resultText = parsedResult;
           }
-        } catch {
-          // Not JSON
         }
       }
 

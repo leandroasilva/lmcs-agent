@@ -182,6 +182,29 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as RelayClient from "@lmcstools/core/relayClient";
+
+const safeProviderSetupError = (error: ProviderSetupError) =>
+  new ProviderSetupError({
+    instanceId: error.instanceId,
+    operation: error.operation,
+    detail: error.detail,
+  });
+const isProviderSetupError = Schema.is(ProviderSetupError);
+
+const sanitizeProviderSetupEffect = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.mapError((error) =>
+      isProviderSetupError(error) ? safeProviderSetupError(error) : error,
+    ),
+  );
+
+const sanitizeProviderSetupStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+  stream.pipe(
+    Stream.mapError((error) =>
+      isProviderSetupError(error) ? safeProviderSetupError(error) : error,
+    ),
+  );
+
 const isOrchestrationDispatchCommandError = Schema.is(OrchestrationDispatchCommandError);
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -2710,13 +2733,13 @@ const makeWsRpcLayer = (
         [WS_METHODS.providerAuthStart]: (input) =>
           observeRpcEffect(
             WS_METHODS.providerAuthStart,
-            providerAuth.start(input, currentSessionId),
+            sanitizeProviderSetupEffect(providerAuth.start(input, currentSessionId)),
             { "rpc.aggregate": "provider" },
           ),
         [WS_METHODS.providerAuthRespond]: (input) =>
           observeRpcEffect(
             WS_METHODS.providerAuthRespond,
-            providerAuth.respond(input, currentSessionId),
+            sanitizeProviderSetupEffect(providerAuth.respond(input, currentSessionId)),
             {
               "rpc.aggregate": "provider",
               instanceId: input.instanceId,
@@ -2725,46 +2748,62 @@ const makeWsRpcLayer = (
         [WS_METHODS.providerAuthComplete]: (input) =>
           observeRpcEffect(
             WS_METHODS.providerAuthComplete,
-            providerAuth.complete(input, currentSessionId),
+            sanitizeProviderSetupEffect(providerAuth.complete(input, currentSessionId)),
             { "rpc.aggregate": "provider" },
           ),
         [WS_METHODS.providerAuthCancel]: (input) =>
           observeRpcEffect(
             WS_METHODS.providerAuthCancel,
-            providerAuth.cancel(input, currentSessionId),
+            sanitizeProviderSetupEffect(providerAuth.cancel(input, currentSessionId)),
             { "rpc.aggregate": "provider" },
           ),
         [WS_METHODS.providerAuthLogout]: (input) =>
-          observeRpcEffect(WS_METHODS.providerAuthLogout, providerAuth.logout(input), {
-            "rpc.aggregate": "provider",
-          }),
+          observeRpcEffect(
+            WS_METHODS.providerAuthLogout,
+            sanitizeProviderSetupEffect(providerAuth.logout(input)),
+            {
+              "rpc.aggregate": "provider",
+            },
+          ),
         [WS_METHODS.providerAuthSubscribe]: (input) =>
           observeRpcStream(
             WS_METHODS.providerAuthSubscribe,
-            providerAuth.subscribe(input, currentSessionId),
+            sanitizeProviderSetupStream(providerAuth.subscribe(input, currentSessionId)),
             { "rpc.aggregate": "provider" },
           ),
         [WS_METHODS.providerInstallStart]: (input) =>
-          observeRpcEffect(WS_METHODS.providerInstallStart, providerInstallation.start(input), {
-            "rpc.aggregate": "provider",
-            instanceId: input.instanceId,
-          }),
+          observeRpcEffect(
+            WS_METHODS.providerInstallStart,
+            sanitizeProviderSetupEffect(providerInstallation.start(input)),
+            {
+              "rpc.aggregate": "provider",
+              instanceId: input.instanceId,
+            },
+          ),
         [WS_METHODS.providerInstallCancel]: (input) =>
-          observeRpcEffect(WS_METHODS.providerInstallCancel, providerInstallation.cancel(input), {
-            "rpc.aggregate": "provider",
-            instanceId: input.instanceId,
-          }),
+          observeRpcEffect(
+            WS_METHODS.providerInstallCancel,
+            sanitizeProviderSetupEffect(providerInstallation.cancel(input)),
+            {
+              "rpc.aggregate": "provider",
+              instanceId: input.instanceId,
+            },
+          ),
         [WS_METHODS.providerInstallSubscribe]: (input) =>
           observeRpcStream(
             WS_METHODS.providerInstallSubscribe,
-            providerInstallation.changes(input),
+            sanitizeProviderSetupStream(providerInstallation.changes(input)),
             { "rpc.aggregate": "provider", instanceId: input.instanceId },
           ),
         [WS_METHODS.providerInstallRemove]: (input) =>
-          observeRpcEffect(WS_METHODS.providerInstallRemove, providerInstallation.remove(input), {
-            "rpc.aggregate": "provider",
-            instanceId: input.instanceId,
-          }),
+          observeRpcEffect(
+            WS_METHODS.providerInstallRemove,
+            sanitizeProviderSetupEffect(providerInstallation.remove(input)),
+            {
+              "rpc.aggregate": "provider",
+              instanceId: input.instanceId,
+            },
+          ),
         [WS_METHODS.serverUpdateServer]: (input) =>
           observeRpcEffect(WS_METHODS.serverUpdateServer, serverUpdate.update(input), {
             "rpc.aggregate": "server",

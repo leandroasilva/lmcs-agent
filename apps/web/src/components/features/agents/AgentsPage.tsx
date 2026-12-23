@@ -56,6 +56,7 @@ import { WorkspacePageHeader } from "../../layout/WorkspacePageHeader";
 import { toastManager } from "../../ui/toast";
 import { AgentWorkflowsPanel } from "./AgentWorkflowsPanel";
 import { AgentWorkflowRunsPanel } from "./AgentWorkflowRunsPanel";
+import { DEFAULT_AGENT_WORKSPACE_ID } from "./agentWorkspace";
 import { scopeProjectRef, scopeThreadRef } from "@lmcstools/client/environment";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useComposerDraftStore } from "~/composerDraftStore";
@@ -67,7 +68,6 @@ type AgentDraft = Pick<AgentProfileType, "name" | "description" | "instructions"
   providerInstanceId: string;
   workspaceId: string;
 };
-const DEFAULT_AGENT_WORKSPACE_ID = "agent-workspace-default";
 const EMPTY_DRAFT: AgentDraft = {
   name: "",
   description: "",

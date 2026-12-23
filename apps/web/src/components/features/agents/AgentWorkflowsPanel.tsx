@@ -32,6 +32,7 @@ import {
 import { Input } from "../../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { Textarea } from "../../ui/textarea";
+import { DEFAULT_AGENT_WORKSPACE_ID } from "./agentWorkspace";
 
 type WorkflowDraft = Pick<AgentWorkflow, "name" | "description" | "steps" | "workspaceId">;
 
@@ -63,6 +64,13 @@ export function AgentWorkflowsPanel({
 }) {
   const { t } = useTranslation();
   const activeAgents = useMemo(() => agents.filter((agent) => !agent.archivedAt), [agents]);
+  const workspaceAgents = useMemo(
+    () =>
+      activeAgents.filter(
+        (agent) => (agent.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID) === workspaceId,
+      ),
+    [activeAgents, workspaceId],
+  );
   const [showArchived, setShowArchived] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingDeleteWorkflow, setPendingDeleteWorkflow] = useState<AgentWorkflow | null>(null);
@@ -70,9 +78,20 @@ export function AgentWorkflowsPanel({
     name: "",
     description: "",
     workspaceId,
-    steps: activeAgents[0] ? [makeStep(activeAgents[0].id, t("agents.step"))] : [],
+    steps: workspaceAgents[0] ? [makeStep(workspaceAgents[0].id, t("agents.step"))] : [],
   });
+  const draftAgents = useMemo(
+    () =>
+      activeAgents.filter(
+        (agent) =>
+          (agent.workspaceId ?? DEFAULT_AGENT_WORKSPACE_ID) === (draft.workspaceId ?? workspaceId),
+      ),
+    [activeAgents, draft.workspaceId, workspaceId],
+  );
   const visible = workflows.filter((workflow) => Boolean(workflow.archivedAt) === showArchived);
+  const hasUnavailableDraftAgent = draft.steps.some(
+    (step) => !draftAgents.some((agent) => agent.id === step.agentProfileId),
+  );
   const editingArchivedWorkflow = workflows.find(
     (workflow) => workflow.id === editingId,
   )?.archivedAt;
@@ -83,7 +102,7 @@ export function AgentWorkflowsPanel({
       name: "",
       description: "",
       workspaceId,
-      steps: activeAgents[0] ? [makeStep(activeAgents[0].id, t("agents.step"))] : [],
+      steps: workspaceAgents[0] ? [makeStep(workspaceAgents[0].id, t("agents.step"))] : [],
     });
   };
 
@@ -105,6 +124,7 @@ export function AgentWorkflowsPanel({
       description: workflow.description,
       trigger: "manual",
       enabled: true,
+      workspaceId: workflow.workspaceId ?? workspaceId,
       steps: workflow.steps.map((step) => ({ ...step, id: randomUUID() })),
     };
     onChange([...workflows, copy]);
@@ -118,7 +138,8 @@ export function AgentWorkflowsPanel({
       !draft.name.trim() ||
       draft.steps.length === 0 ||
       draft.steps.some(
-        (step) => !step.task.trim() || !agents.some((agent) => agent.id === step.agentProfileId),
+        (step) =>
+          !step.task.trim() || !draftAgents.some((agent) => agent.id === step.agentProfileId),
       )
     ) {
       return;
@@ -308,12 +329,12 @@ export function AgentWorkflowsPanel({
                     <li key={step.id} className="relative flex items-start gap-3">
                       <span
                         aria-hidden="true"
-                        className="grid size-6 shrink-0 place-items-center rounded-full border border-border bg-background text-[11px] font-medium text-muted-foreground"
+                        className="grid size-6 shrink-0 place-items-center rounded-full border border-border bg-background text-2xs font-medium text-muted-foreground"
                       >
                         {index + 1}
                       </span>
                       <span className="min-w-0 flex-1 pt-0.5 text-xs text-muted-foreground">
-                        <span className="mb-1 block text-[10px] uppercase tracking-wide">
+                        <span className="mb-1 block text-3xs uppercase tracking-wide">
                           {t("agents.workflowStepPosition", {
                             current: index + 1,
                             total: workflow.steps.length,
@@ -377,7 +398,7 @@ export function AgentWorkflowsPanel({
             {t("agents.editingArchivedWorkflow")}
           </p>
         ) : null}
-        {activeAgents.length === 0 && !editingId ? (
+        {draftAgents.length === 0 && !editingId ? (
           <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">
             {t("agents.createOrRestoreAgent")}
           </p>
@@ -482,12 +503,12 @@ export function AgentWorkflowsPanel({
                       <SelectValue placeholder={t("agents.selectAgent")} />
                     </SelectTrigger>
                     <SelectPopup>
-                      {!agents.some((agent) => agent.id === step.agentProfileId) ? (
+                      {!draftAgents.some((agent) => agent.id === step.agentProfileId) ? (
                         <SelectItem value={step.agentProfileId}>
                           {t("agents.unavailableAgent")}
                         </SelectItem>
                       ) : null}
-                      {activeAgents.map((agent) => (
+                      {draftAgents.map((agent) => (
                         <SelectItem key={agent.id} value={agent.id}>
                           {agent.name}
                         </SelectItem>
@@ -518,9 +539,9 @@ export function AgentWorkflowsPanel({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={disabled || draft.steps.length >= 20 || activeAgents.length === 0}
+                disabled={disabled || draft.steps.length >= 20 || draftAgents.length === 0}
                 onClick={() => {
-                  const firstActiveAgent = activeAgents[0];
+                  const firstActiveAgent = draftAgents[0];
                   if (!firstActiveAgent) return;
                   setDraft({
                     ...draft,
@@ -531,7 +552,10 @@ export function AgentWorkflowsPanel({
                 <PlusIcon /> {t("agents.addStep")}
               </Button>
             </div>
-            {activeAgents.length === 0 ? (
+            {hasUnavailableDraftAgent ? (
+              <p className="text-xs text-muted-foreground">{t("agents.repairAgentReference")}</p>
+            ) : null}
+            {draftAgents.length === 0 ? (
               <p className="text-xs text-muted-foreground">{t("agents.needAgentForStep")}</p>
             ) : null}
             <p className="text-xs text-muted-foreground">{t("agents.manualTrigger")}</p>
@@ -544,7 +568,8 @@ export function AgentWorkflowsPanel({
                 draft.steps.length === 0 ||
                 draft.steps.some(
                   (step) =>
-                    !step.task.trim() || !agents.some((agent) => agent.id === step.agentProfileId),
+                    !step.task.trim() ||
+                    !draftAgents.some((agent) => agent.id === step.agentProfileId),
                 )
               }
             >

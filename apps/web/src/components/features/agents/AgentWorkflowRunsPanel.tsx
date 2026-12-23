@@ -19,6 +19,22 @@ import { scopeThreadRef } from "@lmcstools/client/environment";
 import { buildThreadRouteParams } from "../../../threadRoutes";
 import { Button } from "../../ui/button";
 
+function mergeRunSummaries(
+  current: AgentWorkflowRunSummary[],
+  incoming: readonly AgentWorkflowRunSummary[],
+) {
+  const latestById = new Map(current.map((run) => [run.id, run]));
+  let changed = false;
+  for (const run of incoming) {
+    const existing = latestById.get(run.id);
+    if (!existing || run.updatedAt > existing.updatedAt) {
+      latestById.set(run.id, run);
+      changed = true;
+    }
+  }
+  return changed ? [...latestById.values()] : current;
+}
+
 function WorkflowRunsForProject({
   environmentId,
   projectId,
@@ -61,7 +77,7 @@ function WorkflowRunsForProject({
   const requestInFlight = useRef(false);
 
   const loadPage = useCallback(
-    async (afterSequence: number, replace: boolean) => {
+    async (afterSequence: number) => {
       if (requestInFlight.current) return;
       requestInFlight.current = true;
       setLoading(true);
@@ -72,12 +88,7 @@ function WorkflowRunsForProject({
           input: { projectId, afterSequence, limit: 500 },
         });
         if (result._tag === "Success") {
-          setRuns((current) => {
-            if (replace) return [...result.value.runs];
-            const latestById = new Map(current.map((run) => [run.id, run]));
-            for (const run of result.value.runs) latestById.set(run.id, run);
-            return [...latestById.values()];
-          });
+          setRuns((current) => mergeRunSummaries(current, result.value.runs));
           setCursor(result.value.nextSequence);
           setHasMore(result.value.hasMore);
         } else {
@@ -100,95 +111,109 @@ function WorkflowRunsForProject({
   const startWorkflow = async (workflow: AgentWorkflow) => {
     setStartingWorkflowId(workflow.id);
     setStartError(null);
-    const result = await startRun({
-      environmentId,
-      input: { projectId, workflowId: workflow.id, runId: randomUUID() },
-    });
-    if (result._tag === "Success") {
-      await loadPage(0, true);
-    } else {
-      setStartError(
-        result._tag === "Failure"
-          ? formatEnvironmentQueryError(result.cause)
-          : t("agents.runStartFailedGeneric"),
-      );
+    try {
+      const result = await startRun({
+        environmentId,
+        input: { projectId, workflowId: workflow.id, runId: randomUUID() },
+      });
+      if (result._tag === "Success") {
+        await loadPage(0);
+      } else {
+        setStartError(
+          result._tag === "Failure"
+            ? formatEnvironmentQueryError(result.cause)
+            : t("agents.runStartFailedGeneric"),
+        );
+      }
+    } catch {
+      setStartError(t("agents.runStartFailedGeneric"));
+    } finally {
+      setStartingWorkflowId(null);
     }
-    setStartingWorkflowId(null);
   };
 
   const retryWorkflowRun = async (sourceRun: AgentWorkflowRunSummary) => {
     setStartingWorkflowId(sourceRun.workflowId);
     setStartError(null);
-    const result = await retryRun({
-      environmentId,
-      input: {
-        projectId,
-        sourceRunId: sourceRun.id,
-        runId: randomUUID(),
-      },
-    });
-    if (result._tag === "Success") {
-      await loadPage(cursor, false);
-    } else {
-      setStartError(
-        result._tag === "Failure"
-          ? formatEnvironmentQueryError(result.cause)
-          : t("agents.runStartFailedGeneric"),
-      );
+    try {
+      const result = await retryRun({
+        environmentId,
+        input: {
+          projectId,
+          sourceRunId: sourceRun.id,
+          runId: randomUUID(),
+        },
+      });
+      if (result._tag === "Success") {
+        await loadPage(cursor);
+      } else {
+        setStartError(
+          result._tag === "Failure"
+            ? formatEnvironmentQueryError(result.cause)
+            : t("agents.runStartFailedGeneric"),
+        );
+      }
+    } catch {
+      setStartError(t("agents.runStartFailedGeneric"));
+    } finally {
+      setStartingWorkflowId(null);
     }
-    setStartingWorkflowId(null);
   };
 
   const cancelWorkflowRun = async (run: AgentWorkflowRunSummary) => {
     setStartingWorkflowId(run.workflowId);
     setStartError(null);
-    const result = await cancelRun({
-      environmentId,
-      input: { projectId, runId: run.id },
-    });
-    if (result._tag !== "Success") {
-      setStartError(
-        result._tag === "Failure"
-          ? formatEnvironmentQueryError(result.cause)
-          : t("agents.runCancelFailed"),
-      );
+    try {
+      const result = await cancelRun({
+        environmentId,
+        input: { projectId, runId: run.id },
+      });
+      if (result._tag !== "Success") {
+        setStartError(
+          result._tag === "Failure"
+            ? formatEnvironmentQueryError(result.cause)
+            : t("agents.runCancelFailed"),
+        );
+      }
+    } catch {
+      setStartError(t("agents.runCancelFailed"));
+    } finally {
+      setStartingWorkflowId(null);
     }
-    setStartingWorkflowId(null);
   };
 
   const resumeWorkflowRun = async (sourceRun: AgentWorkflowRunSummary) => {
     setStartingWorkflowId(sourceRun.workflowId);
     setStartError(null);
-    const result = await resumeRun({
-      environmentId,
-      input: { projectId, sourceRunId: sourceRun.id, runId: randomUUID() },
-    });
-    if (result._tag === "Success") {
-      await loadPage(cursor, false);
-    } else {
-      setStartError(
-        result._tag === "Failure"
-          ? formatEnvironmentQueryError(result.cause)
-          : t("agents.runResumeFailed"),
-      );
+    try {
+      const result = await resumeRun({
+        environmentId,
+        input: { projectId, sourceRunId: sourceRun.id, runId: randomUUID() },
+      });
+      if (result._tag === "Success") {
+        await loadPage(cursor);
+      } else {
+        setStartError(
+          result._tag === "Failure"
+            ? formatEnvironmentQueryError(result.cause)
+            : t("agents.runResumeFailed"),
+        );
+      }
+    } catch {
+      setStartError(t("agents.runResumeFailed"));
+    } finally {
+      setStartingWorkflowId(null);
     }
-    setStartingWorkflowId(null);
   };
 
   useEffect(() => {
-    void loadPage(0, true);
+    void loadPage(0);
   }, [loadPage]);
 
   useEffect(() => {
     if (!AsyncResult.isSuccess(runEvent)) return;
     const incoming = runEvent.value;
-    setRuns((current) => {
-      const latestById = new Map(current.map((run) => [run.id, run]));
-      const existing = latestById.get(incoming.id);
-      if (!existing || incoming.updatedAt >= existing.updatedAt)
-        latestById.set(incoming.id, incoming);
-      return [...latestById.values()];
-    });
+    setRuns((current) => mergeRunSummaries(current, [incoming]));
   }, [runEvent]);
 
   const hasActiveRuns = runs.some((run) => run.status === "queued" || run.status === "running");
@@ -201,9 +226,9 @@ function WorkflowRunsForProject({
   );
   useEffect(() => {
     if (!hasActiveRuns) return;
-    const timer = window.setTimeout(() => void loadPage(cursor, false), 5_000);
+    const timer = window.setTimeout(() => void loadPage(cursor), 5_000);
     return () => window.clearTimeout(timer);
-  }, [cursor, hasActiveRuns, loadPage, runs]);
+  }, [cursor, hasActiveRuns, loadPage]);
 
   return (
     <section className="space-y-2" aria-label={projectTitle}>
@@ -252,7 +277,7 @@ function WorkflowRunsForProject({
           <p role="alert" className="text-sm text-destructive">
             {t("agents.runsLoadFailed", { error })}
           </p>
-          <Button size="xs" variant="outline" onClick={() => void loadPage(0, true)}>
+          <Button size="xs" variant="outline" onClick={() => void loadPage(0)}>
             {t("agents.retryRuns")}
           </Button>
         </div>
@@ -268,7 +293,7 @@ function WorkflowRunsForProject({
               size="sm"
               variant="outline"
               disabled={loading}
-              onClick={() => void loadPage(cursor, false)}
+              onClick={() => void loadPage(cursor)}
             >
               {loading ? t("agents.runsLoading") : t("agents.loadMoreRuns")}
             </Button>
@@ -368,7 +393,7 @@ function WorkflowRunsForProject({
               size="sm"
               variant="outline"
               disabled={loading}
-              onClick={() => void loadPage(cursor, false)}
+              onClick={() => void loadPage(cursor)}
             >
               {loading ? t("agents.runsLoading") : t("agents.loadMoreRuns")}
             </Button>

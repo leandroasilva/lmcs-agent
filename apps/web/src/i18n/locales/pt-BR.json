@@ -160,7 +160,7 @@
     "stepTaskPlaceholder": "Descreva o trabalho desta etapa",
     "addStep": "Adicionar etapa",
     "needAgentForStep": "Restaure ou crie um agente para adicionar etapas ao workflow.",
-    "manualTrigger": "Gatilho manual. A execução e o histórico ainda não estão disponíveis.",
+    "manualTrigger": "Inicie a execução manualmente na aba Execuções.",
     "saveWorkflow": "Salvar workflow",
     "createWorkflow": "Criar workflow"
   },
