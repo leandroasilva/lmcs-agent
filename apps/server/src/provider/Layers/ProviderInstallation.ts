@@ -8,6 +8,7 @@ import {
 import { ChildProcessSpawner } from "effect/unstable/process";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -19,6 +20,7 @@ import { ProviderInstanceRegistry } from "../Services/ProviderInstanceRegistry.t
 import { ProviderInstallation } from "../Services/ProviderInstallation.ts";
 import { ProviderRegistry } from "../Services/ProviderRegistry.ts";
 import {
+  providerInstallationFailed,
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
   type ProviderPackageManager,
@@ -149,19 +151,30 @@ export const layer = Layer.effect(
       ).pipe(Effect.scoped, Effect.timeout("10 minutes"), Effect.result);
 
       if (result._tag === "Failure" || result.success !== 0) {
-        const failed: ProviderInstallState = {
-          ...state,
-          phase: "failed",
-          message:
-            result._tag === "Failure"
-              ? "The provider package command failed. Check that npm is installed and try again."
-              : `${packageManager} ${action} exited with code ${result.success}.`,
-        };
+        const failed = providerInstallationFailed(
+          state,
+          result._tag === "Failure"
+            ? "The provider package command failed. Check that npm is installed and try again."
+            : `${packageManager} ${action} exited with code ${result.success}.`,
+        );
         yield* publish(instanceId, failed);
         return;
       }
 
-      const refreshed = yield* providers.refreshInstance(instanceId);
+      const refreshExit = yield* providers.refreshInstance(instanceId).pipe(Effect.exit);
+      if (Exit.isFailure(refreshExit)) {
+        yield* publish(
+          instanceId,
+          providerInstallationFailed(
+            state,
+            action === "install"
+              ? "The package was installed, but provider status could not be refreshed. Refresh providers to confirm."
+              : "The package was removed, but provider status could not be refreshed. Refresh providers to confirm.",
+          ),
+        );
+        return;
+      }
+      const refreshed = refreshExit.value;
       const installed = refreshed.find((provider) => provider.instanceId === instanceId);
       yield* publish(instanceId, {
         ...state,
@@ -215,6 +228,15 @@ export const layer = Layer.effect(
             packageManager,
             action,
           ).pipe(
+            Effect.catchCause(() =>
+              publish(
+                input.instanceId,
+                providerInstallationFailed(
+                  initial,
+                  "The provider package operation ended unexpectedly. Refresh providers and try again.",
+                ),
+              ),
+            ),
             Effect.ensuring(Effect.sync(() => active.delete(input.instanceId))),
             Effect.forkDetach,
           );

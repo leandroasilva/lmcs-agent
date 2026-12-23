@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/unstable/process";
 import {
   providerInstallationCommand,
+  providerInstallationFailed,
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
 } from "./providerInstallation.ts";
@@ -60,6 +61,28 @@ describe("providerInstallationCommand", () => {
       "--global",
       "opencode-ai",
     ]);
+  });
+});
+
+describe("providerInstallationFailed", () => {
+  it("moves any active state to a failed terminal state with an actionable message", () => {
+    const failed = providerInstallationFailed(
+      {
+        driver: ProviderDriverKind.make("codex"),
+        operationId: "operation-1",
+        phase: "installing",
+        downloadedBytes: 0,
+        totalBytes: null,
+        version: null,
+        installedVersion: null,
+        canRemove: false,
+        message: "Installing…",
+      },
+      "Refresh providers and try again.",
+    );
+    expect(failed.phase).toBe("failed");
+    expect(failed.message).toBe("Refresh providers and try again.");
+    expect(failed.operationId).toBe("operation-1");
   });
 });
 

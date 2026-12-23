@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@lmcstools/core";
+import { ProviderDriverKind, type ProviderInstallState } from "@lmcstools/core";
 
 const packages = new Map<ProviderDriverKind, string>([
   [ProviderDriverKind.make("codex"), "@openai/codex"],
@@ -38,3 +38,8 @@ export const providerInstallationCommand = (
     ? ["add", "--global", packageName]
     : ["remove", "--global", packageName];
 };
+
+export const providerInstallationFailed = (
+  state: ProviderInstallState,
+  message: string,
+): ProviderInstallState => ({ ...state, phase: "failed", message });
