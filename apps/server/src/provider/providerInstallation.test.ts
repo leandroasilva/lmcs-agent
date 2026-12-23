@@ -119,6 +119,7 @@ it.layer(NodeServices.layer)("provider package subprocess", (it) => {
   it.effect("runs the selected package command and returns its exit code", () =>
     Effect.gen(function* () {
       let spawned: { command: string; args: ReadonlyArray<string> } | undefined;
+      let killed = false;
       const spawner = ChildProcessSpawner.make((command) => {
         spawned = command as unknown as { command: string; args: ReadonlyArray<string> };
         return Effect.succeed(
@@ -126,7 +127,7 @@ it.layer(NodeServices.layer)("provider package subprocess", (it) => {
             pid: ChildProcessSpawner.ProcessId(1),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(7)),
             isRunning: Effect.succeed(false),
-            kill: () => Effect.void,
+            kill: () => Effect.sync(() => (killed = true)),
             unref: Effect.succeed(Effect.void),
             stdin: Sink.drain,
             stdout: Stream.empty,
@@ -143,6 +144,7 @@ it.layer(NodeServices.layer)("provider package subprocess", (it) => {
       expect(exitCode).toBe(7);
       expect(spawned?.command).toBe("pnpm");
       expect(spawned?.args).toEqual(["add", "--global", "opencode-ai"]);
+      expect(killed).toBe(true);
     }),
   );
 });
