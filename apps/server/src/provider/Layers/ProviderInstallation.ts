@@ -260,18 +260,24 @@ export const layer = Layer.effect(
           return cancelled;
         }),
       changes: (input) =>
-        Stream.concat(
-          Stream.fromEffect(
-            Effect.gen(function* () {
-              const current = (yield* Ref.get(states)).get(input.instanceId);
-              if (current) return current;
-              const instance = yield* instances.getInstance(input.instanceId);
-              const provider = (yield* providers.getProviders).find(
-                (item) => item.instanceId === input.instanceId,
-              );
-              const driver =
-                instance?.driverKind ?? provider?.driver ?? ProviderDriverKind.make("unknown");
-              return idleState(
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const subscription = yield* PubSub.subscribe(events);
+            const current = (yield* Ref.get(states)).get(input.instanceId);
+            const instance = current ? undefined : yield* instances.getInstance(input.instanceId);
+            const provider = current
+              ? undefined
+              : (yield* providers.getProviders).find(
+                  (item) => item.instanceId === input.instanceId,
+                );
+            const driver =
+              current?.driver ??
+              instance?.driverKind ??
+              provider?.driver ??
+              ProviderDriverKind.make("unknown");
+            const initial =
+              current ??
+              idleState(
                 driver,
                 provider?.versionAdvisory?.latestVersion ?? null,
                 provider?.installed === true ? provider.version : null,
@@ -279,12 +285,12 @@ export const layer = Layer.effect(
                   provider?.installed === true &&
                   provider.setup?.canInstall === true,
               );
-            }),
-          ),
-          Stream.fromPubSub(events).pipe(
-            Stream.filter((event) => event.instanceId === input.instanceId),
-            Stream.map((event) => event.state),
-          ),
+            const changes = Stream.fromEffectRepeat(PubSub.take(subscription)).pipe(
+              Stream.filter((event) => event.instanceId === input.instanceId),
+              Stream.map((event) => event.state),
+            );
+            return Stream.concat(Stream.succeed(initial), changes);
+          }),
         ),
     });
   }),
