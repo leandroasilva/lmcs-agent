@@ -5,8 +5,7 @@ import {
   type ProviderInstanceId,
   type ProviderSetupInput,
 } from "@lmcstools/core";
-import { resolveSpawnCommand } from "@lmcstools/core/shell";
-import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcessSpawner } from "effect/unstable/process";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -20,11 +19,11 @@ import { ProviderInstanceRegistry } from "../Services/ProviderInstanceRegistry.t
 import { ProviderInstallation } from "../Services/ProviderInstallation.ts";
 import { ProviderRegistry } from "../Services/ProviderRegistry.ts";
 import {
-  providerInstallationCommand,
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
   type ProviderPackageManager,
 } from "../providerInstallation.ts";
+import { runProviderPackageCommand } from "../providerPackageCommand.ts";
 
 const idleState = (
   driver: ProviderDriverKind,
@@ -127,7 +126,6 @@ export const layer = Layer.effect(
       const previous = (yield* providers.getProviders).find(
         (provider) => provider.instanceId === instanceId,
       );
-      const args = providerInstallationCommand(packageManager, action, packageName);
       const state: ProviderInstallState = {
         driver,
         operationId,
@@ -143,20 +141,12 @@ export const layer = Layer.effect(
             : `Removing ${packageName} with ${packageManager}…`,
       };
       yield* publish(instanceId, state);
-      const result = yield* Effect.gen(function* () {
-        const resolved = yield* resolveSpawnCommand(packageManager, args);
-        const child = yield* spawner.spawn(
-          ChildProcess.make(resolved.command, resolved.args, {
-            shell: resolved.shell,
-          }),
-        );
-        yield* Effect.addFinalizer(() => child.kill().pipe(Effect.ignore));
-        const [exitCode] = yield* Effect.all(
-          [child.exitCode, Stream.runDrain(child.stdout), Stream.runDrain(child.stderr)],
-          { concurrency: "unbounded" },
-        );
-        return Number(exitCode);
-      }).pipe(Effect.scoped, Effect.timeout("10 minutes"), Effect.result);
+      const result = yield* runProviderPackageCommand(
+        spawner,
+        packageManager,
+        action,
+        packageName,
+      ).pipe(Effect.scoped, Effect.timeout("10 minutes"), Effect.result);
 
       if (result._tag === "Failure" || result.success !== 0) {
         const failed: ProviderInstallState = {

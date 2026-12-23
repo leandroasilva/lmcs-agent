@@ -1,10 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProviderDriverKind } from "@lmcstools/core";
+import * as Effect from "effect/Effect";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/unstable/process";
 import {
   providerInstallationCommand,
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
 } from "./providerInstallation.ts";
+import { runProviderPackageCommand } from "./providerPackageCommand.ts";
 
 describe("providerInstallationPackage", () => {
   it("maps the supported CLI drivers to their managed npm packages", () => {
@@ -55,4 +61,36 @@ describe("providerInstallationCommand", () => {
       "opencode-ai",
     ]);
   });
+});
+
+it.layer(NodeServices.layer)("provider package subprocess", (it) => {
+  it.effect("runs the selected package command and returns its exit code", () =>
+    Effect.gen(function* () {
+      let spawned: { command: string; args: ReadonlyArray<string> } | undefined;
+      const spawner = ChildProcessSpawner.make((command) => {
+        spawned = command as unknown as { command: string; args: ReadonlyArray<string> };
+        return Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(7)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.empty,
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        );
+      });
+      const exitCode = yield* Effect.scoped(
+        runProviderPackageCommand(spawner, "pnpm", "install", "opencode-ai"),
+      );
+      expect(exitCode).toBe(7);
+      expect(spawned?.command).toBe("pnpm");
+      expect(spawned?.args).toEqual(["add", "--global", "opencode-ai"]);
+    }),
+  );
 });
