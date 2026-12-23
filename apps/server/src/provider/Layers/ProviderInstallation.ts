@@ -19,12 +19,10 @@ import * as Stream from "effect/Stream";
 import { ProviderInstanceRegistry } from "../Services/ProviderInstanceRegistry.ts";
 import { ProviderInstallation } from "../Services/ProviderInstallation.ts";
 import { ProviderRegistry } from "../Services/ProviderRegistry.ts";
-
-const packages = new Map<ProviderDriverKind, string>([
-  [ProviderDriverKind.make("codex"), "@openai/codex"],
-  [ProviderDriverKind.make("claudeAgent"), "@anthropic-ai/claude-code"],
-  [ProviderDriverKind.make("opencode"), "opencode-ai"],
-]);
+import {
+  isNpmGlobalProviderInstallation,
+  providerInstallationPackage,
+} from "../providerInstallation.ts";
 
 const idleState = (
   driver: ProviderDriverKind,
@@ -78,7 +76,7 @@ export const layer = Layer.effect(
           detail: "This provider instance is no longer available.",
         });
       }
-      const packageName = packages.get(instance.driverKind);
+      const packageName = providerInstallationPackage(instance.driverKind);
       if (!packageName) {
         return yield* new ProviderSetupError({
           instanceId: input.instanceId,
@@ -95,7 +93,7 @@ export const layer = Layer.effect(
           instance.driverKind,
           { fresh: true },
         );
-        if (capabilities.update?.lockKey !== "npm-global") {
+        if (!isNpmGlobalProviderInstallation(capabilities.update?.lockKey)) {
           return yield* new ProviderSetupError({
             instanceId: input.instanceId,
             operation,
@@ -277,7 +275,7 @@ export const layer = Layer.effect(
                 driver,
                 provider?.versionAdvisory?.latestVersion ?? null,
                 provider?.installed === true ? provider.version : null,
-                packages.has(driver) &&
+                providerInstallationPackage(driver) !== undefined &&
                   provider?.installed === true &&
                   provider.setup?.canInstall === true,
               );
