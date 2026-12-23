@@ -212,6 +212,37 @@ it.layer(NodeServices.layer)("provider package subprocess", (it) => {
     }),
   );
 
+  it.effect("does not install when the package manager version cannot be read", () =>
+    Effect.gen(function* () {
+      let spawnCount = 0;
+      let killed = false;
+      const spawner = ChildProcessSpawner.make(() => {
+        spawnCount++;
+        return Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(4),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.sync(() => (killed = true)),
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.empty,
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        );
+      });
+      const exitCode = yield* Effect.scoped(
+        runProviderPackageCommand(spawner, "npm", "install", "@openai/codex"),
+      );
+      expect(exitCode).toBe(-1);
+      expect(spawnCount).toBe(1);
+      expect(killed).toBe(true);
+    }),
+  );
+
   it.effect("kills the child process when the operation is interrupted", () =>
     Effect.gen(function* () {
       const waitingForExit = yield* Deferred.make<void>();
