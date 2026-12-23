@@ -15,6 +15,7 @@ import {
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
   providerPackageManagerSupportsLifecycleAllowlist,
+  providerPackageManagerVersionFailureMessage,
 } from "./providerInstallation.ts";
 import { runProviderPackageCommand } from "./providerPackageCommand.ts";
 
@@ -110,6 +111,13 @@ describe("providerInstallationCommandFailureMessage", () => {
     expect(providerInstallationCommandFailureMessage("pnpm", "install", 17)).toBe(
       "pnpm install exited with code 17.",
     );
+  });
+});
+
+describe("providerPackageManagerVersionFailureMessage", () => {
+  it("explains when lifecycle policy cannot be selected", () => {
+    expect(providerPackageManagerVersionFailureMessage("pnpm")).toContain("pnpm version");
+    expect(providerPackageManagerVersionFailureMessage("npm")).toContain("npm is available");
   });
 });
 

@@ -83,6 +83,9 @@ export const providerInstallationCommandFailureMessage = (
     ? `The ${manager} package command failed. Check that ${manager} is installed and try again.`
     : `${manager} ${action} exited with code ${exitCode}.`;
 
+export const providerPackageManagerVersionFailureMessage = (manager: ProviderPackageManager) =>
+  `Could not read the ${manager} version. Check that ${manager} is available and try again.`;
+
 export const providerInstallationCanCancel = (
   state: ProviderInstallState | undefined,
   operationId: string,

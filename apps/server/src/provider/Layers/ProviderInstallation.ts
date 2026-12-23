@@ -24,6 +24,7 @@ import {
   providerInstallationCommandFailureMessage,
   providerInstallationFailed,
   providerInstallationPackage,
+  providerPackageManagerVersionFailureMessage,
   providerPackageManagerFromLockKey,
   type ProviderPackageManager,
 } from "../providerInstallation.ts";
@@ -157,7 +158,9 @@ export const layer = Layer.effect(
           state,
           result._tag === "Failure"
             ? providerInstallationCommandFailureMessage(packageManager, action)
-            : providerInstallationCommandFailureMessage(packageManager, action, result.success),
+            : result.success === -1
+              ? providerPackageManagerVersionFailureMessage(packageManager)
+              : providerInstallationCommandFailureMessage(packageManager, action, result.success),
         );
         yield* publish(instanceId, failed);
         return;
