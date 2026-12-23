@@ -10,6 +10,11 @@ export const providerInstallationPackage = (driver: ProviderDriverKind) => packa
 
 export type ProviderPackageManager = "npm" | "bun" | "pnpm" | "vp";
 
+export const providerPackageManagerSupportsAllowBuild = (version: string) => {
+  const majorVersion = Number.parseInt(version.split(".")[0] ?? "", 10);
+  return Number.isFinite(majorVersion) && majorVersion >= 10;
+};
+
 export const providerPackageManagerFromLockKey = (
   lockKey: string | undefined,
 ): ProviderPackageManager | undefined => {
@@ -31,6 +36,7 @@ export const providerInstallationCommand = (
   manager: ProviderPackageManager,
   action: "install" | "remove",
   packageName: string,
+  pnpmSupportsAllowBuild = true,
 ): ReadonlyArray<string> => {
   if (manager === "npm")
     return action === "install"
@@ -42,7 +48,12 @@ export const providerInstallationCommand = (
       : ["uninstall", "--global", packageName];
   if (manager === "pnpm")
     return action === "install"
-      ? ["add", "--global", `--allow-build=${packageName}`, packageName]
+      ? [
+          "add",
+          "--global",
+          ...(pnpmSupportsAllowBuild ? [`--allow-build=${packageName}`] : []),
+          packageName,
+        ]
       : ["remove", "--global", packageName];
   return action === "install"
     ? ["add", "--global", packageName]

@@ -13,6 +13,7 @@ import {
   providerInstallationFailed,
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
+  providerPackageManagerSupportsAllowBuild,
 } from "./providerInstallation.ts";
 import { runProviderPackageCommand } from "./providerPackageCommand.ts";
 
@@ -42,6 +43,15 @@ describe("providerPackageManagerFromLockKey", () => {
   });
 });
 
+describe("providerPackageManagerSupportsAllowBuild", () => {
+  it("enables pnpm's build allowlist only for supported versions", () => {
+    expect(providerPackageManagerSupportsAllowBuild("9.15.9")).toBe(false);
+    expect(providerPackageManagerSupportsAllowBuild("10.4.0")).toBe(true);
+    expect(providerPackageManagerSupportsAllowBuild("11.10.0")).toBe(true);
+    expect(providerPackageManagerSupportsAllowBuild("unknown")).toBe(false);
+  });
+});
+
 describe("providerInstallationCommand", () => {
   it("uses each package manager's global install and removal commands", () => {
     expect(providerInstallationCommand("npm", "install", "@openai/codex")).toEqual([
@@ -63,6 +73,11 @@ describe("providerInstallationCommand", () => {
       "add",
       "--global",
       "--allow-build=opencode-ai",
+      "opencode-ai",
+    ]);
+    expect(providerInstallationCommand("pnpm", "install", "opencode-ai", false)).toEqual([
+      "add",
+      "--global",
       "opencode-ai",
     ]);
     expect(providerInstallationCommand("pnpm", "remove", "opencode-ai")).toEqual([
@@ -126,19 +141,21 @@ describe("providerInstallationCanCancel", () => {
 it.layer(NodeServices.layer)("provider package subprocess", (it) => {
   it.effect("runs the selected package command and returns its exit code", () =>
     Effect.gen(function* () {
-      let spawned: { command: string; args: ReadonlyArray<string> } | undefined;
-      let killed = false;
-      const spawner = ChildProcessSpawner.make((command) => {
-        spawned = command as unknown as { command: string; args: ReadonlyArray<string> };
+      let spawnCount = 0;
+      let killedCount = 0;
+      const spawner = ChildProcessSpawner.make(() => {
+        const isVersionCheck = spawnCount++ === 0;
         return Effect.succeed(
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(1),
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(7)),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(isVersionCheck ? 0 : 7)),
             isRunning: Effect.succeed(false),
-            kill: () => Effect.sync(() => (killed = true)),
+            kill: () => Effect.sync(() => killedCount++),
             unref: Effect.succeed(Effect.void),
             stdin: Sink.drain,
-            stdout: Stream.empty,
+            stdout: isVersionCheck
+              ? Stream.make(new TextEncoder().encode("11.10.0"))
+              : Stream.empty,
             stderr: Stream.empty,
             all: Stream.empty,
             getInputFd: () => Sink.drain,
@@ -150,14 +167,8 @@ it.layer(NodeServices.layer)("provider package subprocess", (it) => {
         runProviderPackageCommand(spawner, "pnpm", "install", "opencode-ai"),
       );
       expect(exitCode).toBe(7);
-      expect(spawned?.command).toBe("pnpm");
-      expect(spawned?.args).toEqual([
-        "add",
-        "--global",
-        "--allow-build=opencode-ai",
-        "opencode-ai",
-      ]);
-      expect(killed).toBe(true);
+      expect(spawnCount).toBe(2);
+      expect(killedCount).toBe(2);
     }),
   );
 

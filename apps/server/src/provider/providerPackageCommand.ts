@@ -6,8 +6,26 @@ import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawne
 
 import {
   providerInstallationCommand,
+  providerPackageManagerSupportsAllowBuild,
   type ProviderPackageManager,
 } from "./providerInstallation.ts";
+
+const readPackageManagerVersion = Effect.fn("readProviderPackageManagerVersion")(function* (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  manager: ProviderPackageManager,
+) {
+  const resolved = yield* resolveSpawnCommand(manager, ["--version"]);
+  const child = yield* spawner.spawn(
+    ChildProcess.make(resolved.command, resolved.args, { shell: resolved.shell }),
+  );
+  yield* Effect.addFinalizer(() => child.kill().pipe(Effect.ignore));
+  const [exitCode, version] = yield* Effect.all([
+    child.exitCode,
+    child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+    Stream.runDrain(child.stderr),
+  ]);
+  return Number(exitCode) === 0 ? version.trim() : "";
+});
 
 export const runProviderPackageCommand = Effect.fn("runProviderPackageCommand")(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
@@ -15,7 +33,13 @@ export const runProviderPackageCommand = Effect.fn("runProviderPackageCommand")(
   action: "install" | "remove",
   packageName: string,
 ) {
-  const args = providerInstallationCommand(manager, action, packageName);
+  let pnpmSupportsAllowBuild = true;
+  if (manager === "pnpm" && action === "install") {
+    const version = yield* readPackageManagerVersion(spawner, manager);
+    if (!version) return -1;
+    pnpmSupportsAllowBuild = providerPackageManagerSupportsAllowBuild(version);
+  }
+  const args = providerInstallationCommand(manager, action, packageName, pnpmSupportsAllowBuild);
   const resolved = yield* resolveSpawnCommand(manager, args);
   const child = yield* spawner.spawn(
     ChildProcess.make(resolved.command, resolved.args, { shell: resolved.shell }),
