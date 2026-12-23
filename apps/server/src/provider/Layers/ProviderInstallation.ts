@@ -20,8 +20,10 @@ import { ProviderInstanceRegistry } from "../Services/ProviderInstanceRegistry.t
 import { ProviderInstallation } from "../Services/ProviderInstallation.ts";
 import { ProviderRegistry } from "../Services/ProviderRegistry.ts";
 import {
-  isNpmGlobalProviderInstallation,
+  providerInstallationCommand,
   providerInstallationPackage,
+  providerPackageManagerFromLockKey,
+  type ProviderPackageManager,
 } from "../providerInstallation.ts";
 
 const idleState = (
@@ -87,20 +89,22 @@ export const layer = Layer.effect(
       const currentProvider = (yield* providers.getProviders).find(
         (provider) => provider.instanceId === input.instanceId,
       );
+      let packageManager: ProviderPackageManager = "npm";
       if (currentProvider?.installed) {
         const capabilities = yield* providers.getProviderMaintenanceCapabilitiesForInstance(
           input.instanceId,
           instance.driverKind,
           { fresh: true },
         );
-        if (!isNpmGlobalProviderInstallation(capabilities.update?.lockKey)) {
+        const manager = providerPackageManagerFromLockKey(capabilities.update?.lockKey);
+        if (!manager) {
           return yield* new ProviderSetupError({
             instanceId: input.instanceId,
             operation,
-            detail:
-              "This provider is not managed by npm global, so LMCS cannot safely replace or remove it.",
+            detail: "This provider uses an installer that LMCS cannot safely replace or remove.",
           });
         }
+        packageManager = manager;
       }
       if (operation === "remove" && !currentProvider?.installed) {
         return yield* new ProviderSetupError({
@@ -109,7 +113,7 @@ export const layer = Layer.effect(
           detail: "This provider is not installed.",
         });
       }
-      return { instance, packageName };
+      return { instance, packageName, packageManager };
     });
 
     const run = Effect.fn("ProviderInstallation.runCommand")(function* (
@@ -117,15 +121,13 @@ export const layer = Layer.effect(
       operationId: string,
       driver: ProviderDriverKind,
       packageName: string,
+      packageManager: ProviderPackageManager,
       action: "install" | "remove",
     ) {
       const previous = (yield* providers.getProviders).find(
         (provider) => provider.instanceId === instanceId,
       );
-      const args =
-        action === "install"
-          ? ["install", "--global", packageName]
-          : ["uninstall", "--global", packageName];
+      const args = providerInstallationCommand(packageManager, action, packageName);
       const state: ProviderInstallState = {
         driver,
         operationId,
@@ -137,12 +139,12 @@ export const layer = Layer.effect(
         canRemove: previous?.installed === true,
         message:
           action === "install"
-            ? `Installing ${packageName} with npm…`
-            : `Removing ${packageName} with npm…`,
+            ? `Installing ${packageName} with ${packageManager}…`
+            : `Removing ${packageName} with ${packageManager}…`,
       };
       yield* publish(instanceId, state);
       const result = yield* Effect.gen(function* () {
-        const resolved = yield* resolveSpawnCommand("npm", args);
+        const resolved = yield* resolveSpawnCommand(packageManager, args);
         const child = yield* spawner.spawn(
           ChildProcess.make(resolved.command, resolved.args, {
             shell: resolved.shell,
@@ -163,7 +165,7 @@ export const layer = Layer.effect(
           message:
             result._tag === "Failure"
               ? "The provider package command failed. Check that npm is installed and try again."
-              : `npm ${action} exited with code ${result.success}.`,
+              : `${packageManager} ${action} exited with code ${result.success}.`,
         };
         yield* publish(instanceId, failed);
         return;
@@ -187,7 +189,7 @@ export const layer = Layer.effect(
     ) {
       return yield* operationLock.withPermit(
         Effect.gen(function* () {
-          const { instance, packageName } = yield* target(input, action);
+          const { instance, packageName, packageManager } = yield* target(input, action);
           if (active.has(input.instanceId)) {
             return yield* new ProviderSetupError({
               instanceId: input.instanceId,
@@ -220,6 +222,7 @@ export const layer = Layer.effect(
             operationId,
             instance.driverKind,
             packageName,
+            packageManager,
             action,
           ).pipe(
             Effect.ensuring(Effect.sync(() => active.delete(input.instanceId))),

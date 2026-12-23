@@ -8,5 +8,33 @@ const packages = new Map<ProviderDriverKind, string>([
 
 export const providerInstallationPackage = (driver: ProviderDriverKind) => packages.get(driver);
 
-export const isNpmGlobalProviderInstallation = (lockKey: string | undefined) =>
-  lockKey === "npm-global";
+export type ProviderPackageManager = "npm" | "bun" | "pnpm";
+
+export const providerPackageManagerFromLockKey = (
+  lockKey: string | undefined,
+): ProviderPackageManager | undefined => {
+  switch (lockKey) {
+    case "npm-global":
+      return "npm";
+    case "bun-global":
+      return "bun";
+    case "pnpm-global":
+      return "pnpm";
+    default:
+      return undefined;
+  }
+};
+
+export const providerInstallationCommand = (
+  manager: ProviderPackageManager,
+  action: "install" | "remove",
+  packageName: string,
+): ReadonlyArray<string> => {
+  if (manager === "npm")
+    return action === "install"
+      ? ["install", "--global", packageName]
+      : ["uninstall", "--global", packageName];
+  return action === "install"
+    ? ["add", "--global", packageName]
+    : ["remove", "--global", packageName];
+};

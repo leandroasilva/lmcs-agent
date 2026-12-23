@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ProviderDriverKind } from "@lmcstools/core";
 import {
-  isNpmGlobalProviderInstallation,
+  providerInstallationCommand,
   providerInstallationPackage,
+  providerPackageManagerFromLockKey,
 } from "./providerInstallation.ts";
 
 describe("providerInstallationPackage", () => {
@@ -20,12 +21,38 @@ describe("providerInstallationPackage", () => {
   });
 });
 
-describe("isNpmGlobalProviderInstallation", () => {
-  it("allows changes only for the npm global installation", () => {
-    expect(isNpmGlobalProviderInstallation("npm-global")).toBe(true);
-    expect(isNpmGlobalProviderInstallation("bun-global")).toBe(false);
-    expect(isNpmGlobalProviderInstallation("pnpm-global")).toBe(false);
-    expect(isNpmGlobalProviderInstallation("codex-native")).toBe(false);
-    expect(isNpmGlobalProviderInstallation(undefined)).toBe(false);
+describe("providerPackageManagerFromLockKey", () => {
+  it("recognizes supported global package managers and rejects native installers", () => {
+    expect(providerPackageManagerFromLockKey("npm-global")).toBe("npm");
+    expect(providerPackageManagerFromLockKey("bun-global")).toBe("bun");
+    expect(providerPackageManagerFromLockKey("pnpm-global")).toBe("pnpm");
+    expect(providerPackageManagerFromLockKey("vite-plus-global")).toBeUndefined();
+    expect(providerPackageManagerFromLockKey("codex-native")).toBeUndefined();
+    expect(providerPackageManagerFromLockKey(undefined)).toBeUndefined();
+  });
+});
+
+describe("providerInstallationCommand", () => {
+  it("uses each package manager's global install and removal commands", () => {
+    expect(providerInstallationCommand("npm", "install", "@openai/codex")).toEqual([
+      "install",
+      "--global",
+      "@openai/codex",
+    ]);
+    expect(providerInstallationCommand("npm", "remove", "@openai/codex")).toEqual([
+      "uninstall",
+      "--global",
+      "@openai/codex",
+    ]);
+    expect(providerInstallationCommand("bun", "install", "opencode-ai")).toEqual([
+      "add",
+      "--global",
+      "opencode-ai",
+    ]);
+    expect(providerInstallationCommand("pnpm", "remove", "opencode-ai")).toEqual([
+      "remove",
+      "--global",
+      "opencode-ai",
+    ]);
   });
 });
