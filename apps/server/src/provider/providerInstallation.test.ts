@@ -172,6 +172,37 @@ it.layer(NodeServices.layer)("provider package subprocess", (it) => {
     }),
   );
 
+  it.effect("uses pnpm 9 without the build allowlist", () =>
+    Effect.gen(function* () {
+      let spawnCount = 0;
+      let killedCount = 0;
+      const spawner = ChildProcessSpawner.make(() => {
+        const isVersionCheck = spawnCount++ === 0;
+        return Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(3),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.sync(() => killedCount++),
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: isVersionCheck ? Stream.make(new TextEncoder().encode("9.15.9")) : Stream.empty,
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        );
+      });
+      const exitCode = yield* Effect.scoped(
+        runProviderPackageCommand(spawner, "pnpm", "install", "opencode-ai"),
+      );
+      expect(exitCode).toBe(0);
+      expect(spawnCount).toBe(2);
+      expect(killedCount).toBe(2);
+    }),
+  );
+
   it.effect("kills the child process when the operation is interrupted", () =>
     Effect.gen(function* () {
       const waitingForExit = yield* Deferred.make<void>();
