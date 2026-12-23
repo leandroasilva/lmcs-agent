@@ -275,7 +275,7 @@ const raisePreviewAutomationHostError = (
 
 export function PreviewAutomationHosts() {
   const { environments } = useEnvironments();
-  if (!isElectron || !previewBridge?.automation) return null;
+  if (!isElectron() || !previewBridge?.automation) return null;
   return (
     <>
       {/*

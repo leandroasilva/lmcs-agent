@@ -222,6 +222,71 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
   Crypto.Crypto
 > {
   switch (command.type) {
+    case "agent.workflow-run.start":
+    case "agent.workflow-run.retry":
+    case "agent.workflow-run.cancel":
+    case "agent.workflow-run.resume":
+      return yield* new OrchestrationCommandInvariantError({
+        commandType: command.type,
+        detail: "Workflow launch commands must be resolved by the transport before dispatch.",
+      });
+
+    case "agent.workflow-run.create": {
+      yield* requireProject({
+        readModel,
+        command,
+        projectId: command.projectId,
+      });
+      if (
+        command.run.projectId !== command.projectId ||
+        command.run.status !== "queued" ||
+        command.run.steps.length === 0 ||
+        command.run.steps.some((step) => step.status !== "pending")
+      ) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: "A workflow run must belong to its project and begin queued with pending steps.",
+        });
+      }
+      return {
+        ...(yield* withEventBase({
+          aggregateKind: "project",
+          aggregateId: command.projectId,
+          occurredAt: command.createdAt,
+          commandId: command.commandId,
+        })),
+        type: "agent.workflow-run.created",
+        payload: command.run,
+      };
+    }
+
+    case "agent.workflow-run.update": {
+      yield* requireProject({
+        readModel,
+        command,
+        projectId: command.projectId,
+      });
+      if (
+        command.run.projectId !== command.projectId ||
+        command.run.updatedAt !== command.createdAt
+      ) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: "A workflow run update must belong to its project and use the command timestamp.",
+        });
+      }
+      return {
+        ...(yield* withEventBase({
+          aggregateKind: "project",
+          aggregateId: command.projectId,
+          occurredAt: command.createdAt,
+          commandId: command.commandId,
+        })),
+        type: "agent.workflow-run.updated",
+        payload: command.run,
+      };
+    }
+
     case "project.create": {
       yield* requireProjectAbsent({
         readModel,
@@ -404,6 +469,8 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           interactionMode: command.interactionMode,
           branch: command.branch,
           worktreePath: command.worktreePath,
+          ...(command.agentProfileId ? { agentProfileId: command.agentProfileId } : {}),
+          ...(command.agentInstructions ? { agentInstructions: command.agentInstructions } : {}),
           createdAt: command.createdAt,
           updatedAt: command.createdAt,
         },
@@ -1024,6 +1091,12 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
                   needsRefinement: false,
                 },
               }
+            : {}),
+          ...(command.agentProfileId !== undefined
+            ? { agentProfileId: command.agentProfileId }
+            : {}),
+          ...(command.agentInstructions !== undefined
+            ? { agentInstructions: command.agentInstructions }
             : {}),
           ...(command.regenerateTitle === true
             ? {

@@ -6,7 +6,7 @@ import { resolveClerkSignInProps } from "./authRedirect";
 export function useConnectAuthPrompt() {
   const clerk = useClerk();
   const openAuthPrompt = () => {
-    clerk.openSignIn(resolveClerkSignInProps(window.location.href, isElectron));
+    clerk.openSignIn(resolveClerkSignInProps(window.location.href, isElectron()));
   };
   return { authPrompt: null, openAuthPrompt };
 }

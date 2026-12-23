@@ -14,6 +14,7 @@ import * as TextGeneration from "./TextGeneration.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/unstable/http/FetchHttpClient";
 import { buildThreadTitlePrompt } from "./TextGenerationPrompts.ts";
 
 const makeStubTextGeneration = (
@@ -88,6 +89,7 @@ describe("TextGeneration.make", () => {
           }),
         ),
         Effect.provide(ServerSettings.layerTest()),
+        Effect.provide(FetchHttpClient.layer),
       );
       yield* generation.generateThreadTitle({
         cwd: process.cwd(),
@@ -133,6 +135,7 @@ describe("TextGeneration.make", () => {
           }),
         ),
         Effect.provide(ServerSettings.layerTest()),
+        Effect.provide(FetchHttpClient.layer),
       );
 
       const result = yield* tg.generateBranchName({
@@ -159,6 +162,7 @@ describe("TextGeneration.make", () => {
           }),
         ),
         Effect.provide(ServerSettings.layerTest()),
+        Effect.provide(FetchHttpClient.layer),
       );
 
       const result = yield* tg

@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
+import { AgentWorkflowRun, AgentWorkflowRunSummary } from "./agentWorkflowRuns.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { ProviderOptionSelections } from "./model.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
@@ -34,6 +35,8 @@ import {
 
 export const ORCHESTRATION_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  getAgentWorkflowRuns: "orchestration.getAgentWorkflowRuns",
+  subscribeAgentWorkflowRuns: "orchestration.subscribeAgentWorkflowRuns",
   getWorkflowScript: "orchestration.getWorkflowScript",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
@@ -230,7 +233,7 @@ export interface SnapShotAccessibilityNode {
 export const SnapShotAccessibilityNode: Schema.Codec<SnapShotAccessibilityNode> = Schema.Struct({
   role: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
-  value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8_000))),
+  value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(32_000))),
   description: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_000))),
   bounds: Schema.NullOr(SnapShotAccessibilityBounds),
   state: Schema.optionalKey(SnapShotAccessibilityState),
@@ -801,6 +804,9 @@ export const OrchestrationThread = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   // Optional so payloads from pre-link servers still decode.
   pullRequests: Schema.Array(ThreadPullRequestLink).pipe(
@@ -892,6 +898,10 @@ export const OrchestrationThreadShell = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   pullRequests: Schema.Array(ThreadPullRequestLink).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -1116,6 +1126,57 @@ const ProjectDeleteCommand = Schema.Struct({
   force: Schema.optional(Schema.Boolean),
 });
 
+const AgentWorkflowRunStartCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.start"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  workflowId: TrimmedNonEmptyString,
+  runId: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+
+const AgentWorkflowRunRetryCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.retry"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  sourceRunId: TrimmedNonEmptyString,
+  runId: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+
+const AgentWorkflowRunCancelCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.cancel"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  runId: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+
+const AgentWorkflowRunResumeCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.resume"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  sourceRunId: TrimmedNonEmptyString,
+  runId: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+
+const AgentWorkflowRunCreateCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.create"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  run: AgentWorkflowRun,
+  createdAt: IsoDateTime,
+});
+
+const AgentWorkflowRunUpdateCommand = Schema.Struct({
+  type: Schema.Literal("agent.workflow-run.update"),
+  commandId: CommandId,
+  projectId: ProjectId,
+  run: AgentWorkflowRun,
+  createdAt: IsoDateTime,
+});
+
 const ThreadCreateCommand = Schema.Struct({
   type: Schema.Literal("thread.create"),
   commandId: CommandId,
@@ -1129,6 +1190,8 @@ const ThreadCreateCommand = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   createdAt: IsoDateTime,
   historyImport: Schema.optional(Schema.Literal(true)),
 });
@@ -1248,6 +1311,12 @@ const ThreadMetaUpdateCommand = Schema.Struct({
   branch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   expectedBranch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  agentProfileId: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
+  agentInstructions: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(32_000))),
+  ),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
 }).check(
   Schema.makeFilter(
@@ -1297,6 +1366,8 @@ const ThreadTurnStartBootstrapCreateThread = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   createdAt: IsoDateTime,
 });
 
@@ -1428,6 +1499,10 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   ProjectCreateCommand,
   ProjectMetaUpdateCommand,
   ProjectDeleteCommand,
+  AgentWorkflowRunStartCommand,
+  AgentWorkflowRunRetryCommand,
+  AgentWorkflowRunCancelCommand,
+  AgentWorkflowRunResumeCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
   ThreadArchiveCommand,
@@ -1462,6 +1537,10 @@ export const ClientOrchestrationCommand = Schema.Union([
   ProjectCreateCommand,
   ProjectMetaUpdateCommand,
   ProjectDeleteCommand,
+  AgentWorkflowRunStartCommand,
+  AgentWorkflowRunRetryCommand,
+  AgentWorkflowRunCancelCommand,
+  AgentWorkflowRunResumeCommand,
   ThreadCreateCommand,
   ThreadDeleteCommand,
   ThreadArchiveCommand,
@@ -1659,6 +1738,8 @@ const ThreadPullRequestLinkSyncCommand = Schema.Struct({
 });
 
 const InternalOrchestrationCommand = Schema.Union([
+  AgentWorkflowRunCreateCommand,
+  AgentWorkflowRunUpdateCommand,
   ThreadAutoSettleCommand,
   ThreadPullRequestSyncCommand,
   ThreadPullRequestLinkSyncCommand,
@@ -1691,6 +1772,8 @@ export const OrchestrationEventType = Schema.Literals([
   "project.created",
   "project.meta-updated",
   "project.deleted",
+  "agent.workflow-run.created",
+  "agent.workflow-run.updated",
   "thread.created",
   "thread.deleted",
   "thread.archived",
@@ -1772,6 +1855,8 @@ export const ThreadCreatedPayload = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  agentProfileId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -1865,6 +1950,12 @@ export const ThreadMetaUpdatedPayload = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   branch: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  agentProfileId: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
+  agentInstructions: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(32_000))),
+  ),
   // No longer produced; kept so persisted events from before
   // thread.pull-request-linked still decode and replay into the link table.
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -2056,6 +2147,16 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("project.deleted"),
     payload: ProjectDeletedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("agent.workflow-run.created"),
+    payload: AgentWorkflowRun,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("agent.workflow-run.updated"),
+    payload: AgentWorkflowRun,
   }),
   Schema.Struct({
     ...EventBaseFields,
@@ -2302,6 +2403,28 @@ export const OrchestrationSearchThreadsInput = Schema.Struct({
 });
 export type OrchestrationSearchThreadsInput = typeof OrchestrationSearchThreadsInput.Type;
 
+export const OrchestrationGetAgentWorkflowRunsInput = Schema.Struct({
+  projectId: ProjectId,
+  afterSequence: NonNegativeInt,
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 })),
+});
+export type OrchestrationGetAgentWorkflowRunsInput =
+  typeof OrchestrationGetAgentWorkflowRunsInput.Type;
+
+export const OrchestrationGetAgentWorkflowRunsResult = Schema.Struct({
+  runs: Schema.Array(AgentWorkflowRunSummary),
+  nextSequence: NonNegativeInt,
+  hasMore: Schema.Boolean,
+});
+export type OrchestrationGetAgentWorkflowRunsResult =
+  typeof OrchestrationGetAgentWorkflowRunsResult.Type;
+
+export const OrchestrationSubscribeAgentWorkflowRunsInput = Schema.Struct({
+  projectId: ProjectId,
+});
+export type OrchestrationSubscribeAgentWorkflowRunsInput =
+  typeof OrchestrationSubscribeAgentWorkflowRunsInput.Type;
+
 export const OrchestrationThreadSearchMatch = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
@@ -2368,6 +2491,14 @@ export const OrchestrationRpcSchemas = {
   dispatchCommand: {
     input: ClientOrchestrationCommand,
     output: DispatchResult,
+  },
+  getAgentWorkflowRuns: {
+    input: OrchestrationGetAgentWorkflowRunsInput,
+    output: OrchestrationGetAgentWorkflowRunsResult,
+  },
+  subscribeAgentWorkflowRuns: {
+    input: OrchestrationSubscribeAgentWorkflowRunsInput,
+    output: AgentWorkflowRunSummary,
   },
   getWorkflowScript: {
     input: OrchestrationGetWorkflowScriptInput,

@@ -4,7 +4,6 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import type { DesktopAppActivationRequest } from "@lmcstools/core";
 import { resolveDesktopAppControlAddress } from "@lmcstools/core/desktopAppControl";
@@ -13,14 +12,13 @@ import {
   HostProcessUserId,
   HostProcessWorkingDirectory,
 } from "@lmcstools/core/hostProcess";
-import * as NetService from "@lmcstools/core/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Command } from "effect/unstable/cli";
 import { afterEach, describe, expect, vi } from "vite-plus/test";
 
-import { makeCli } from "../bin.ts";
+import { CliRuntimeLayer, makeCli } from "../bin.ts";
 
 vi.mock("node:os", async (importOriginal) => {
   const os = await importOriginal<typeof import("node:os")>();
@@ -32,11 +30,7 @@ afterEach(() => vi.mocked(NodeOS.homedir).mockReset());
 const runCli = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
   Command.runWith(makeCli(), { version: "0.0.0" })(args).pipe(
     Effect.provide(
-      Layer.mergeAll(
-        NodeServices.layer,
-        NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
-      ),
+      Layer.mergeAll(CliRuntimeLayer, ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     ),
   );
 

@@ -472,7 +472,7 @@ export function buildLocalDraftThread(
   threadId: ThreadId,
   draftThread: DraftThreadState,
   fallbackModelSelection: ModelSelection,
-): Thread {
+): Thread & { agentInstructions?: string } {
   return {
     id: threadId,
     environmentId: draftThread.environmentId,
@@ -492,6 +492,8 @@ export function buildLocalDraftThread(
     latestTurn: null,
     branch: draftThread.branch,
     worktreePath: draftThread.worktreePath,
+    ...(draftThread.agentProfileId ? { agentProfileId: draftThread.agentProfileId } : {}),
+    ...(draftThread.agentInstructions ? { agentInstructions: draftThread.agentInstructions } : {}),
     checkpoints: [],
     pullRequests: [],
     activities: [],

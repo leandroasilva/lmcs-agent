@@ -1034,6 +1034,8 @@ export function useThreadOutboxDrain(): void {
           workspaceMode: creation.workspaceMode,
           branch: creation.branch,
           worktreePath: creation.worktreePath,
+          ...(creation.agentProfileId ? { agentProfileId: creation.agentProfileId } : {}),
+          ...(creation.agentInstructions ? { agentInstructions: creation.agentInstructions } : {}),
           startFromOrigin: creation.startFromOrigin ?? false,
           worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
         }),

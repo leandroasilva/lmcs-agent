@@ -10,6 +10,7 @@ import {
   type PullRequestAction,
   type PullRequestMergeMethod,
   type PullRequestListEntry,
+  type PullRequestDetailView,
   type PullRequestUpdateMethod,
   type PullRequestRef,
   resolveEnvironmentMachineKind,
@@ -706,14 +707,16 @@ export function PullRequestDetailPanel({
     };
   }, [resolvedCoreDetail, sharedSummary]);
   const activity = activityQuery.data;
-  const detail = useMemo(
+  const detail = useMemo<PullRequestDetailView | null>(
     () =>
       coreDetail === null
         ? null
         : {
             ...coreDetail,
-            author: activity?.author ?? coreDetail.author,
-            reviewers: activity?.reviewers ?? coreDetail.reviewers,
+            author: activity?.author ?? coreDetail.author ?? null,
+            reviewers: activity?.reviewers ?? coreDetail.reviewers ?? [],
+            closedAt: coreDetail.closedAt ?? null,
+            mergedAt: coreDetail.mergedAt ?? null,
             comments: activity?.comments ?? [],
             commentCount: activity?.commentCount ?? 0,
             commentsTruncated: activity?.commentsTruncated ?? false,
@@ -763,7 +766,7 @@ export function PullRequestDetailPanel({
   );
   const authorProfileUrl =
     detail?.provider === "github" &&
-    detail.author !== null &&
+    detail.author != null &&
     !detail.author.login.endsWith("[bot]") &&
     repositoryUrl !== null
       ? new URL(`/${encodeURIComponent(detail.author.login)}`, repositoryUrl).toString()

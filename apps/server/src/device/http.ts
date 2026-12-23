@@ -4,6 +4,7 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 
@@ -20,16 +21,19 @@ export const registerDeviceRouteLayer = HttpRouter.add(
     const registry = yield* DeviceRegistry.DeviceRegistry;
 
     const body = yield* request.json;
-    const parsed = Schema.decodeUnknownSync(
+    const parsed = yield* Schema.decodeUnknownEffect(
       Schema.Struct({
         deviceId: Schema.String,
         token: Schema.String,
         name: Schema.String,
         platform: Schema.String,
       }),
-    )(body);
+    )(body).pipe(Effect.result);
+    if (Result.isFailure(parsed)) {
+      return yield* HttpServerResponse.json({ error: "Bad Request" }, { status: 400 });
+    }
 
-    const device = yield* registry.registerDevice(parsed);
+    const device = yield* registry.registerDevice(parsed.success);
     return yield* HttpServerResponse.json(device);
   }),
 );

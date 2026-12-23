@@ -2,10 +2,12 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as OtlpSerialization from "effect/unstable/observability/OtlpSerialization";
 import { Argument, Command } from "effect/unstable/cli";
 import * as CliError from "effect/unstable/cli/CliError";
 
 import * as NetService from "@lmcstools/core/Net";
+import * as DeviceRegistry from "./DeviceRegistry.ts";
 import packageJson from "../package.json" with { type: "json" };
 import { authCommand } from "./cli/auth.ts";
 import { appCommand } from "./cli/app.ts";
@@ -26,7 +28,12 @@ import { sshHelperCommand } from "./cli/sshHelper.ts";
 import { themeCommand } from "./cli/theme.ts";
 import { triageCommand } from "./cli/triage.ts";
 
-const CliRuntimeLayer = Layer.mergeAll(NodeServices.layer, NetService.layer);
+export const CliRuntimeLayer = Layer.mergeAll(
+  NodeServices.layer,
+  NetService.layer,
+  DeviceRegistry.layer,
+  OtlpSerialization.layerJson,
+);
 
 const connectPublicConfigMissingMessage =
   "LMCS Connect commands are unavailable: this build is missing LMCS Connect public configuration.";

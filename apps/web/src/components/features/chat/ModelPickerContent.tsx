@@ -63,11 +63,11 @@ type ModelPickerItem = {
 };
 
 export function resolveModelPickerSelectedModel(input: {
-  driverKind: ProviderDriverKind | undefined;
-  model: string;
+  driverKind?: ProviderDriverKind | undefined;
+  model?: string;
   options: ReadonlyArray<ModelEsque>;
 }) {
-  if (input.false && input.model === "") {
+  if (input.model === undefined || input.model === "") {
     const availableModels = input.options.filter(
       (option) => option.slug !== "" && !option.isUnavailable,
     );
@@ -81,19 +81,17 @@ export function resolveModelPickerSelectedModel(input: {
 
 export function shouldIncludeModelPickerOption(input: {
   readonly entry: ProviderInstanceEntry;
-  readonly option: ModelEsque;
+  readonly option: Partial<ModelEsque>;
   readonly activeInstanceId: ProviderInstanceId;
-  readonly activeModel: string;
+  readonly activeModel?: string;
 }): boolean {
-  if (input.entry.false && input.option.slug === "") {
-    return false;
-  }
+  const optionSlug = input.option.slug ?? "";
+  if (optionSlug === "") return false;
   if (isProviderInstancePickerReady(input.entry)) return true;
   return (
     input.entry.enabled &&
-    (input.entry.driverKind === "opencode" || input.entry.false) &&
     input.entry.instanceId === input.activeInstanceId &&
-    input.option.slug === input.activeModel &&
+    optionSlug === (input.activeModel ?? "") &&
     input.option.isUnavailable === true
   );
 }

@@ -37,6 +37,7 @@ import { useConnectOnboardingNavigation } from "./features/cloud/connectOnboardi
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
+import { MobileTabBar } from "./features/layout/MobileTabBar";
 import {
   HardwareKeyboardCommandOverlay,
   HardwareKeyboardCommandProvider,
@@ -75,6 +76,7 @@ import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsCl
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
+import { SettingsAgentsRouteScreen } from "./features/settings/SettingsAgentsRouteScreen";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import {
   SettingsEnvironmentAgentBehaviorRouteScreen,
@@ -223,6 +225,11 @@ const SettingsContentStack = createNativeStackNavigator({
       options: {
         title: translateDynamic("nav.agentBehavior", "Agent behavior"),
       },
+    }),
+    SettingsAgents: createNativeStackScreen({
+      screen: SettingsAgentsRouteScreen,
+      linking: "agents",
+      options: { title: translateDynamic("settings.index.agents", "Agents") },
     }),
     SettingsEnvironmentMaintenance: createNativeStackScreen({
       screen: SettingsEnvironmentMaintenanceRouteScreen,
@@ -518,6 +525,7 @@ function workspaceLocationFromState(state: NavigationState) {
   return {
     pathname: path.startsWith("/") ? path : `/${path}`,
     routeKey: effectiveState.routes[effectiveState.index]?.key,
+    routeName: effectiveState.routes[effectiveState.index]?.name,
   };
 }
 
@@ -563,19 +571,44 @@ function RootStackLayout(props: {
   const path = getPathFromState(props.state, navigationPathConfig);
   const pathname = path.startsWith("/") ? path : `/${path}`;
   const workspaceLocation = workspaceLocationFromState(props.state);
+  const mobileWorkspaceRoute =
+    workspaceLocation.routeName === "Home" ||
+    workspaceLocation.routeName === "Thread" ||
+    workspaceLocation.routeName === "ThreadFiles" ||
+    workspaceLocation.routeName === "Agents";
+  const activeThreadMatch = workspaceLocation.pathname.match(/^\/threads\/([^/]+)\/([^/]+)/);
+  const activeThread = activeThreadMatch
+    ? { environmentId: activeThreadMatch[1]!, threadId: activeThreadMatch[2]! }
+    : null;
 
   return (
     <HardwareKeyboardCommandProvider pathname={pathname}>
       <ThreadOutboxDrainWorker />
       <ShowcaseCaptureCoordinator pathname={pathname} />
       <ExistingThreadSettingsRouteProvider>
-        <AdaptiveWorkspaceLayout
-          pathname={workspaceLocation.pathname}
-          workspaceRouteKey={workspaceLocation.routeKey}
-        >
-          {props.children}
-          <HardwareKeyboardCommandOverlay />
-        </AdaptiveWorkspaceLayout>
+        <View className="flex-1">
+          <AdaptiveWorkspaceLayout
+            pathname={workspaceLocation.pathname}
+            workspaceRouteKey={workspaceLocation.routeKey}
+            footer={
+              Platform.OS !== "web" && mobileWorkspaceRoute ? (
+                <MobileTabBar
+                  active={
+                    workspaceLocation.routeName === "ThreadFiles"
+                      ? "files"
+                      : workspaceLocation.routeName === "Agents"
+                        ? "agents"
+                        : "chats"
+                  }
+                  thread={activeThread}
+                />
+              ) : null
+            }
+          >
+            {props.children}
+            <HardwareKeyboardCommandOverlay />
+          </AdaptiveWorkspaceLayout>
+        </View>
       </ExistingThreadSettingsRouteProvider>
     </HardwareKeyboardCommandProvider>
   );
@@ -639,6 +672,14 @@ const RootStackConfig = createNativeStackNavigator({
         headerBackVisible: false,
         ...getCompactBrandHeaderOptions(),
       },
+    }),
+    Agents: createNativeStackScreen({
+      screen: SettingsAgentsRouteScreen,
+      linking: "agents",
+      layout: ({ children }) => (
+        <SettingsEnvironmentFilterProvider>{children}</SettingsEnvironmentFilterProvider>
+      ),
+      options: { headerShown: false },
     }),
     Thread: createNativeStackScreen({
       screen: ThreadRouteScreen,

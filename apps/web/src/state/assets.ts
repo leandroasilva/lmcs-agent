@@ -11,7 +11,7 @@ import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentSession } from "./session";
 
 const localMediaEnvironment = Atom.make((get) => {
-  if (!isElectron) return null;
+  if (!isElectron()) return null;
   const environmentId = get(primaryEnvironmentIdAtom);
   if (environmentId === null) return null;
   const connection = get(environmentSession.preparedConnectionValueAtom(environmentId));

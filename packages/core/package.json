@@ -52,6 +52,10 @@
       "types": "./src/shared/agentAwareness.ts",
       "import": "./src/shared/agentAwareness.ts"
     },
+    "./agentConfigurationTransfer": {
+      "types": "./src/shared/agentConfigurationTransfer.ts",
+      "import": "./src/shared/agentConfigurationTransfer.ts"
+    },
     "./git": {
       "types": "./src/shared/git.ts",
       "import": "./src/shared/git.ts"

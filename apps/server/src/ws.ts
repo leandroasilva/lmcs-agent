@@ -14,11 +14,14 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
+  type AgentWorkflowRun,
+  applyAgentWorkflowRunEvent,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   type AuthEnvironmentScope,
@@ -27,6 +30,10 @@ import {
   CommandId,
   type DiscoveredLocalServerList,
   EventId,
+  prepareAgentWorkflowRun,
+  resumeAgentWorkflowRun,
+  retryAgentWorkflowRun,
+  summarizeAgentWorkflowRun,
   type EditorId,
   type FileManagerRevealKind,
   type OrchestrationClientOrigin,
@@ -112,6 +119,7 @@ import * as ProviderService from "./provider/Services/ProviderService.ts";
 import * as ProviderSessionDirectory from "./provider/Services/ProviderSessionDirectory.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import { ProviderAuthService } from "./provider/Services/ProviderAuthService.ts";
+import { ProviderInstallation } from "./provider/Services/ProviderInstallation.ts";
 import { ProviderInstanceRegistry } from "./provider/Services/ProviderInstanceRegistry.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -174,6 +182,29 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as RelayClient from "@lmcstools/core/relayClient";
+
+const safeProviderSetupError = (error: ProviderSetupError) =>
+  new ProviderSetupError({
+    instanceId: error.instanceId,
+    operation: error.operation,
+    detail: error.detail,
+  });
+const isProviderSetupError = Schema.is(ProviderSetupError);
+
+const sanitizeProviderSetupEffect = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.mapError((error) =>
+      isProviderSetupError(error) ? safeProviderSetupError(error) : error,
+    ),
+  );
+
+const sanitizeProviderSetupStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+  stream.pipe(
+    Stream.mapError((error) =>
+      isProviderSetupError(error) ? safeProviderSetupError(error) : error,
+    ),
+  );
+
 const isOrchestrationDispatchCommandError = Schema.is(OrchestrationDispatchCommandError);
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -497,6 +528,7 @@ const makeWsRpcLayer = (
       const providerSessionDirectory = yield* ProviderSessionDirectory.ProviderSessionDirectory;
       const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
       const providerAuth = yield* ProviderAuthService;
+      const providerInstallation = yield* ProviderInstallation;
       const providerInstances = yield* ProviderInstanceRegistry;
       const serverUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
       const config = yield* ServerConfig.ServerConfig;
@@ -1362,6 +1394,12 @@ const makeWsRpcLayer = (
                 interactionMode: bootstrap.createThread.interactionMode,
                 branch: bootstrap.createThread.branch,
                 worktreePath: bootstrap.createThread.worktreePath,
+                ...(bootstrap.createThread.agentProfileId
+                  ? { agentProfileId: bootstrap.createThread.agentProfileId }
+                  : {}),
+                ...(bootstrap.createThread.agentInstructions
+                  ? { agentInstructions: bootstrap.createThread.agentInstructions }
+                  : {}),
                 createdAt: bootstrap.createThread.createdAt,
               });
               // The successful create is a fence in the engine command queue:
@@ -1808,13 +1846,274 @@ const makeWsRpcLayer = (
           .refreshStatus(cwd)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
+      const readLatestWorkflowRun = (projectId: ProjectId, runId: string) =>
+        Effect.gen(function* () {
+          const headSequence = yield* orchestrationEngine.latestSequence;
+          let cursor = 0;
+          let latestRun: AgentWorkflowRun | undefined;
+          while (cursor < headSequence) {
+            const page = yield* Stream.runCollect(
+              orchestrationEngine.readProjectEvents({
+                projectId,
+                fromSequenceExclusive: cursor,
+                toSequenceInclusive: headSequence,
+                limit: 500,
+              }),
+            );
+            for (const event of page) {
+              if (
+                (event.type === "agent.workflow-run.created" ||
+                  event.type === "agent.workflow-run.updated") &&
+                event.payload.id === runId
+              ) {
+                latestRun = event.payload;
+              }
+            }
+            const lastSequence = page.at(-1)?.sequence;
+            if (lastSequence === undefined || page.length < 500) break;
+            cursor = lastSequence;
+          }
+          return latestRun;
+        });
+
       return WsRpcGroup.of({
+        [ORCHESTRATION_WS_METHODS.getAgentWorkflowRuns]: (input) =>
+          observeRpcEffect(
+            ORCHESTRATION_WS_METHODS.getAgentWorkflowRuns,
+            Effect.gen(function* () {
+              const headSequence = yield* orchestrationEngine.latestSequence;
+              const page = yield* Stream.runCollect(
+                orchestrationEngine.readProjectEvents({
+                  projectId: input.projectId,
+                  fromSequenceExclusive: input.afterSequence,
+                  toSequenceInclusive: headSequence,
+                  limit: input.limit,
+                }),
+              ).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationGetSnapshotError({
+                      message: "Failed to read workflow runs for this project.",
+                      cause,
+                    }),
+                ),
+              );
+              const events = [...page];
+              const latestRuns = new Map<string, AgentWorkflowRun>();
+              for (const event of events) {
+                if (
+                  event.type === "agent.workflow-run.created" ||
+                  event.type === "agent.workflow-run.updated"
+                ) {
+                  latestRuns.set(event.payload.id, event.payload);
+                }
+              }
+              return {
+                runs: [...latestRuns.values()].map((run) => ({
+                  id: run.id,
+                  projectId: run.projectId,
+                  workflowId: run.workflowId,
+                  workflowName: run.workflowName,
+                  status: run.status,
+                  currentStepIndex: run.currentStepIndex,
+                  steps: run.steps.map((step) => ({
+                    id: step.id,
+                    name: step.name,
+                    agentProfileId: step.agentProfileId,
+                    status: step.status,
+                    ...(step.threadId ? { threadId: step.threadId } : {}),
+                    ...(step.error ? { error: step.error } : {}),
+                    ...(step.startedAt ? { startedAt: step.startedAt } : {}),
+                    ...(step.finishedAt ? { finishedAt: step.finishedAt } : {}),
+                  })),
+                  createdAt: run.createdAt,
+                  updatedAt: run.updatedAt,
+                  ...(run.finishedAt ? { finishedAt: run.finishedAt } : {}),
+                })),
+                nextSequence: events.at(-1)?.sequence ?? input.afterSequence,
+                hasMore: events.length === input.limit,
+              };
+            }),
+          ),
+        [ORCHESTRATION_WS_METHODS.subscribeAgentWorkflowRuns]: (input) =>
+          observeRpcStreamEffect(
+            ORCHESTRATION_WS_METHODS.subscribeAgentWorkflowRuns,
+            Effect.map(orchestrationEngine.subscribeDomainEvents, (events) =>
+              events.pipe(
+                Stream.filterMap((event) => {
+                  if (
+                    (event.type === "agent.workflow-run.created" ||
+                      event.type === "agent.workflow-run.updated") &&
+                    event.payload.projectId === input.projectId
+                  ) {
+                    return Result.succeed(summarizeAgentWorkflowRun(event.payload));
+                  }
+                  return Result.failVoid;
+                }),
+              ),
+            ),
+            { "rpc.aggregate": "orchestration" },
+          ),
         [ORCHESTRATION_WS_METHODS.dispatchCommand]: (command) =>
           observeRpcEffect(
             ORCHESTRATION_WS_METHODS.dispatchCommand,
             Effect.gen(function* () {
               yield* ProjectCloneTracker.rejectCommandsDuringClone(projectCloneTracker, command);
-              const normalizedCommand = yield* normalizeDispatchCommand(command);
+              let normalizedCommand = yield* normalizeDispatchCommand(command);
+              if (normalizedCommand.type === "agent.workflow-run.start") {
+                const startCommand = normalizedCommand;
+                const settings = yield* serverSettings.getSettings;
+                const workflow = settings.agentWorkflows.find(
+                  (candidate) => candidate.id === startCommand.workflowId,
+                );
+                if (!workflow) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "The selected workflow is unavailable.",
+                  });
+                }
+                const prepared = prepareAgentWorkflowRun({
+                  id: startCommand.runId,
+                  projectId: startCommand.projectId,
+                  workflow,
+                  agentProfiles: settings.agentProfiles,
+                  createdAt: startCommand.createdAt,
+                });
+                if (!prepared.ok) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: `The selected workflow cannot start: ${prepared.reason}${prepared.stepId ? ` (step ${prepared.stepId})` : ""}.`,
+                  });
+                }
+                normalizedCommand = {
+                  type: "agent.workflow-run.create",
+                  commandId: startCommand.commandId,
+                  projectId: startCommand.projectId,
+                  run: prepared.run,
+                  createdAt: startCommand.createdAt,
+                };
+              } else if (normalizedCommand.type === "agent.workflow-run.retry") {
+                const retryCommand = normalizedCommand;
+                const sourceRun = yield* readLatestWorkflowRun(
+                  retryCommand.projectId,
+                  retryCommand.sourceRunId,
+                ).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestrationDispatchCommandError({
+                        message: "Could not load the workflow run to retry.",
+                        cause,
+                      }),
+                  ),
+                );
+                if (!sourceRun || sourceRun.projectId !== retryCommand.projectId) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "The workflow run to retry could not be found in this project.",
+                  });
+                }
+                if (sourceRun.status === "queued" || sourceRun.status === "running") {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "A workflow run can only be retried after it has finished.",
+                  });
+                }
+                const retryRun = retryAgentWorkflowRun(sourceRun, {
+                  id: retryCommand.runId,
+                  createdAt: retryCommand.createdAt,
+                });
+                normalizedCommand = {
+                  type: "agent.workflow-run.create",
+                  commandId: retryCommand.commandId,
+                  projectId: retryCommand.projectId,
+                  run: retryRun,
+                  createdAt: retryCommand.createdAt,
+                };
+              } else if (normalizedCommand.type === "agent.workflow-run.resume") {
+                const resumeCommand = normalizedCommand;
+                const sourceRun = yield* readLatestWorkflowRun(
+                  resumeCommand.projectId,
+                  resumeCommand.sourceRunId,
+                ).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestrationDispatchCommandError({
+                        message: "Could not load the workflow run to resume.",
+                        cause,
+                      }),
+                  ),
+                );
+                if (!sourceRun || sourceRun.projectId !== resumeCommand.projectId) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "The workflow run to resume could not be found in this project.",
+                  });
+                }
+                const resumedRun = resumeAgentWorkflowRun(sourceRun, {
+                  id: resumeCommand.runId,
+                  createdAt: resumeCommand.createdAt,
+                });
+                if (!resumedRun) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "Only failed or cancelled workflow runs can be resumed.",
+                  });
+                }
+                normalizedCommand = {
+                  type: "agent.workflow-run.create",
+                  commandId: resumeCommand.commandId,
+                  projectId: resumeCommand.projectId,
+                  run: resumedRun,
+                  createdAt: resumeCommand.createdAt,
+                };
+              } else if (normalizedCommand.type === "agent.workflow-run.cancel") {
+                const cancelCommand = normalizedCommand;
+                const run = yield* readLatestWorkflowRun(
+                  cancelCommand.projectId,
+                  cancelCommand.runId,
+                ).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new OrchestrationDispatchCommandError({
+                        message: "Could not load the workflow run to cancel.",
+                        cause,
+                      }),
+                  ),
+                );
+                if (!run || run.projectId !== cancelCommand.projectId) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "The workflow run to cancel could not be found in this project.",
+                  });
+                }
+                const cancellation = applyAgentWorkflowRunEvent(run, {
+                  type: "run.cancelled",
+                  at: cancelCommand.createdAt,
+                });
+                if (!cancellation.ok) {
+                  return yield* new OrchestrationDispatchCommandError({
+                    message: "This workflow run has already finished.",
+                  });
+                }
+                const currentStep =
+                  run.currentStepIndex === null ? undefined : run.steps[run.currentStepIndex];
+                if (currentStep?.threadId) {
+                  const threadId = ThreadId.make(currentStep.threadId);
+                  const detail = yield* projectionSnapshotQuery.getThreadDetailSnapshot(threadId);
+                  if (
+                    Option.isSome(detail) &&
+                    detail.value.thread.latestTurn?.state === "running"
+                  ) {
+                    yield* orchestrationEngine.dispatch({
+                      type: "thread.turn.interrupt",
+                      commandId: CommandId.make(`${cancelCommand.commandId}:interrupt`),
+                      threadId,
+                      turnId: detail.value.thread.latestTurn.turnId,
+                      createdAt: cancelCommand.createdAt,
+                    });
+                  }
+                }
+                normalizedCommand = {
+                  type: "agent.workflow-run.update",
+                  commandId: cancelCommand.commandId,
+                  projectId: cancelCommand.projectId,
+                  run: cancellation.run,
+                  createdAt: cancelCommand.createdAt,
+                };
+              }
               // Archive removes the thread from the client, so this transport
               // closes its session and terminals after the command lands.
               // Settlement cleanup is driven by thread.settled events in the
@@ -2434,13 +2733,13 @@ const makeWsRpcLayer = (
         [WS_METHODS.providerAuthStart]: (input) =>
           observeRpcEffect(
             WS_METHODS.providerAuthStart,
-            providerAuth.start(input, currentSessionId),
+            sanitizeProviderSetupEffect(providerAuth.start(input, currentSessionId)),
             { "rpc.aggregate": "provider" },
           ),
         [WS_METHODS.providerAuthRespond]: (input) =>
           observeRpcEffect(
             WS_METHODS.providerAuthRespond,
-            providerAuth.respond(input, currentSessionId),
+            sanitizeProviderSetupEffect(providerAuth.respond(input, currentSessionId)),
             {
               "rpc.aggregate": "provider",
               instanceId: input.instanceId,
@@ -2449,24 +2748,61 @@ const makeWsRpcLayer = (
         [WS_METHODS.providerAuthComplete]: (input) =>
           observeRpcEffect(
             WS_METHODS.providerAuthComplete,
-            providerAuth.complete(input, currentSessionId),
+            sanitizeProviderSetupEffect(providerAuth.complete(input, currentSessionId)),
             { "rpc.aggregate": "provider" },
           ),
         [WS_METHODS.providerAuthCancel]: (input) =>
           observeRpcEffect(
             WS_METHODS.providerAuthCancel,
-            providerAuth.cancel(input, currentSessionId),
+            sanitizeProviderSetupEffect(providerAuth.cancel(input, currentSessionId)),
             { "rpc.aggregate": "provider" },
           ),
         [WS_METHODS.providerAuthLogout]: (input) =>
-          observeRpcEffect(WS_METHODS.providerAuthLogout, providerAuth.logout(input), {
-            "rpc.aggregate": "provider",
-          }),
+          observeRpcEffect(
+            WS_METHODS.providerAuthLogout,
+            sanitizeProviderSetupEffect(providerAuth.logout(input)),
+            {
+              "rpc.aggregate": "provider",
+            },
+          ),
         [WS_METHODS.providerAuthSubscribe]: (input) =>
           observeRpcStream(
             WS_METHODS.providerAuthSubscribe,
-            providerAuth.subscribe(input, currentSessionId),
+            sanitizeProviderSetupStream(providerAuth.subscribe(input, currentSessionId)),
             { "rpc.aggregate": "provider" },
+          ),
+        [WS_METHODS.providerInstallStart]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.providerInstallStart,
+            sanitizeProviderSetupEffect(providerInstallation.start(input)),
+            {
+              "rpc.aggregate": "provider",
+              instanceId: input.instanceId,
+            },
+          ),
+        [WS_METHODS.providerInstallCancel]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.providerInstallCancel,
+            sanitizeProviderSetupEffect(providerInstallation.cancel(input)),
+            {
+              "rpc.aggregate": "provider",
+              instanceId: input.instanceId,
+            },
+          ),
+        [WS_METHODS.providerInstallSubscribe]: (input) =>
+          observeRpcStream(
+            WS_METHODS.providerInstallSubscribe,
+            sanitizeProviderSetupStream(providerInstallation.changes(input)),
+            { "rpc.aggregate": "provider", instanceId: input.instanceId },
+          ),
+        [WS_METHODS.providerInstallRemove]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.providerInstallRemove,
+            sanitizeProviderSetupEffect(providerInstallation.remove(input)),
+            {
+              "rpc.aggregate": "provider",
+              instanceId: input.instanceId,
+            },
           ),
         [WS_METHODS.serverUpdateServer]: (input) =>
           observeRpcEffect(WS_METHODS.serverUpdateServer, serverUpdate.update(input), {

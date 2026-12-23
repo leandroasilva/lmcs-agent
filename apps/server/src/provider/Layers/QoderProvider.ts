@@ -10,6 +10,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
@@ -29,6 +30,8 @@ import {
   parseGenericCliVersion,
   providerModelsFromSettings,
   spawnAndCollect,
+  type CommandResult,
+  ProviderCommandNotFoundError,
   type ServerProviderDraft,
 } from "../providerSnapshot.ts";
 import { makeUnavailableUsageLimits } from "../providerUsageLimits.ts";
@@ -222,7 +225,11 @@ const runQoderCliCommand = (
   qoderSettings: QoderSettings,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv,
-) =>
+): Effect.Effect<
+  CommandResult,
+  ProviderCommandNotFoundError | PlatformError.PlatformError,
+  ChildProcessSpawner.ChildProcessSpawner
+> =>
   Effect.gen(function* () {
     const command = qoderSettings.binaryPath || "qoder";
     // Probes must run with the same credential the turns use, otherwise the

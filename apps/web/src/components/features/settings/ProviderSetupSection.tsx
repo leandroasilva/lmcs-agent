@@ -138,6 +138,8 @@ function ProviderSetupActions({
     auth?.phase === "starting" || auth?.phase === "waiting" || auth?.phase === "verifying";
   const installActive =
     installation?.phase === "downloading" ||
+    installation?.phase === "installing" ||
+    installation?.phase === "removing" ||
     installation?.phase === "extracting" ||
     installation?.phase === "verifying";
   const usesCustomBinary = Boolean(binaryPath?.trim());
@@ -169,21 +171,23 @@ function ProviderSetupActions({
             downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1),
             total: (installation.totalBytes / 1_000_000).toFixed(1),
           })
-      : installation?.phase === "extracting"
-        ? t("settings.providers.setup.extracting")
-        : installation?.phase === "verifying"
-          ? t("settings.providers.setup.verifyingDownload")
-          : installed
-            ? t("settings.providers.setup.installed")
-            : usesCustomBinary
-              ? enabled
-                ? t("settings.providers.setup.customRuntimeUnavailable")
-                : t("settings.providers.setup.customRuntimeUnchecked")
-              : installation?.totalBytes
-                ? t("settings.providers.setup.downloadSize", {
-                    size: Math.ceil(installation.totalBytes / 1_000_000),
-                  })
-                : t("settings.providers.setup.notInstalled");
+      : installation?.phase === "installing" || installation?.phase === "removing"
+        ? (installation.message ?? t(`settings.providers.setup.${installation.phase}`))
+        : installation?.phase === "extracting"
+          ? t("settings.providers.setup.extracting")
+          : installation?.phase === "verifying"
+            ? t("settings.providers.setup.verifyingDownload")
+            : installed
+              ? t("settings.providers.setup.installed")
+              : usesCustomBinary
+                ? enabled
+                  ? t("settings.providers.setup.customRuntimeUnavailable")
+                  : t("settings.providers.setup.customRuntimeUnchecked")
+                : installation?.totalBytes
+                  ? t("settings.providers.setup.downloadSize", {
+                      size: Math.ceil(installation.totalBytes / 1_000_000),
+                    })
+                  : t("settings.providers.setup.notInstalled");
 
   async function runCommand<A, E>(
     label: string,

@@ -1,4 +1,9 @@
-import { type EnvironmentId, type ProjectReadFileResult, WS_METHODS } from "@lmcstools/core";
+import {
+  ORCHESTRATION_WS_METHODS,
+  type EnvironmentId,
+  type ProjectReadFileResult,
+  WS_METHODS,
+} from "@lmcstools/core";
 import * as Crypto from "effect/Crypto";
 import { Atom } from "effect/unstable/reactivity";
 
@@ -7,13 +12,22 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import {
   type CreateProjectInput,
   type DeleteProjectInput,
   type UpdateProjectInput,
+  type StartAgentWorkflowRunInput,
+  type RetryAgentWorkflowRunInput,
+  type CancelAgentWorkflowRunInput,
+  type ResumeAgentWorkflowRunInput,
   createProject,
   deleteProject,
+  startAgentWorkflowRun,
+  retryAgentWorkflowRun,
+  cancelAgentWorkflowRun,
+  resumeAgentWorkflowRun,
   updateProject,
 } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -21,6 +35,10 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 export type {
   CreateProjectInput,
   DeleteProjectInput,
+  StartAgentWorkflowRunInput,
+  RetryAgentWorkflowRunInput,
+  CancelAgentWorkflowRunInput,
+  ResumeAgentWorkflowRunInput,
   UpdateProjectInput,
 } from "../operations/commands.ts";
 
@@ -55,6 +73,17 @@ export function createProjectEnvironmentAtoms<R, E>(
       JSON.stringify([environmentId, input.projectId]),
   };
   return {
+    agentWorkflowRuns: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:agent-workflow-runs:list",
+      tag: ORCHESTRATION_WS_METHODS.getAgentWorkflowRuns,
+      staleTimeMs: 5_000,
+      idleTtlMs: 60_000,
+    }),
+    agentWorkflowRunEvents: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:agent-workflow-runs:events",
+      tag: ORCHESTRATION_WS_METHODS.subscribeAgentWorkflowRuns,
+      idleTtlMs: 0,
+    }),
     searchEntries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:projects:search-entries",
       tag: WS_METHODS.projectsSearchEntries,
@@ -89,6 +118,30 @@ export function createProjectEnvironmentAtoms<R, E>(
     delete: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:project:delete",
       execute: (input: DeleteProjectInput) => deleteProject(input),
+      scheduler: projectScheduler,
+      concurrency: projectConcurrency,
+    }),
+    startAgentWorkflowRun: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:agent-workflow-run:start",
+      execute: (input: StartAgentWorkflowRunInput) => startAgentWorkflowRun(input),
+      scheduler: projectScheduler,
+      concurrency: projectConcurrency,
+    }),
+    retryAgentWorkflowRun: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:agent-workflow-run:retry",
+      execute: (input: RetryAgentWorkflowRunInput) => retryAgentWorkflowRun(input),
+      scheduler: projectScheduler,
+      concurrency: projectConcurrency,
+    }),
+    cancelAgentWorkflowRun: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:agent-workflow-run:cancel",
+      execute: (input: CancelAgentWorkflowRunInput) => cancelAgentWorkflowRun(input),
+      scheduler: projectScheduler,
+      concurrency: projectConcurrency,
+    }),
+    resumeAgentWorkflowRun: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:agent-workflow-run:resume",
+      execute: (input: ResumeAgentWorkflowRunInput) => resumeAgentWorkflowRun(input),
       scheduler: projectScheduler,
       concurrency: projectConcurrency,
     }),

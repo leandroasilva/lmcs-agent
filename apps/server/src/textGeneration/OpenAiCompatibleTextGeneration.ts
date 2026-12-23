@@ -1,5 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as HttpClient from "effect/unstable/http/HttpClient";
+import * as HttpClientRequest from "effect/unstable/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/unstable/http/HttpClientResponse";
 
 import type { TextGenerationApiSettings } from "@lmcstools/core";
 import { TextGenerationError } from "@lmcstools/core";
@@ -21,13 +24,11 @@ import {
 const API_TIMEOUT_MS = 180_000;
 const isTextGenerationError = Schema.is(TextGenerationError);
 
-interface ChatCompletionResponse {
-  choices: Array<{
-    message: {
-      content: string | null;
-    };
-  }>;
-}
+const ChatCompletionResponse = Schema.Struct({
+  choices: Schema.Array(
+    Schema.Struct({ message: Schema.Struct({ content: Schema.NullOr(Schema.String) }) }),
+  ),
+});
 
 /**
  * The chat-completions endpoint a configured base URL stands for.
@@ -50,40 +51,33 @@ function callOpenAiCompatibleApi(
   model: string,
   prompt: string,
   operation: string,
+  httpClient: HttpClient.HttpClient,
 ): Effect.Effect<string, TextGenerationError> {
   const url = resolveChatCompletionsUrl(baseUrl);
+  const request = HttpClientRequest.post(url).pipe(
+    HttpClientRequest.bearerToken(apiKey),
+    HttpClientRequest.bodyJson({
+      model,
+      messages: [{ role: "user", content: prompt }],
+      response_format: { type: "json_object" },
+      temperature: 0.3,
+    }),
+  );
 
-  return Effect.tryPromise({
-    try: () =>
-      fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: "user", content: prompt }],
-          response_format: { type: "json_object" },
-          temperature: 0.3,
+  return request.pipe(
+    Effect.flatMap((preparedRequest) => httpClient.execute(preparedRequest)),
+    Effect.flatMap((response) => HttpClientResponse.filterStatusOk(response)),
+    Effect.flatMap((response) =>
+      HttpClientResponse.schemaBodyJson(ChatCompletionResponse)(response),
+    ),
+    Effect.mapError(
+      (error) =>
+        new TextGenerationError({
+          operation,
+          detail: `OpenAI-compatible API call failed: ${String(error)}`,
+          cause: error,
         }),
-      }).then(async (response) => {
-        if (!response.ok) {
-          const body = await response.text().catch(() => "");
-          throw new Error(`API request failed (${response.status}): ${body}`);
-        }
-        return response.json() as Promise<ChatCompletionResponse>;
-      }),
-    catch: (error) =>
-      new TextGenerationError({
-        operation,
-        detail:
-          error instanceof Error
-            ? `OpenAI-compatible API call failed: ${error.message}`
-            : "OpenAI-compatible API call failed",
-        cause: error,
-      }),
-  }).pipe(
+    ),
     Effect.timeout(`${API_TIMEOUT_MS} millis`),
     Effect.mapError((error) =>
       isTextGenerationError(error)
@@ -126,27 +120,28 @@ function decodeJsonOutput<S extends Schema.Constraint>(
           }),
         ),
     }),
-    Effect.catch((error: unknown) =>
-      isTextGenerationError(error)
-        ? Effect.fail(error)
-        : Effect.fail(
-            new TextGenerationError({
-              operation,
-              detail: "Failed to parse API response as JSON",
-              cause: error,
-            }),
-          ),
+    Effect.catchIf(
+      (error: unknown) => !isTextGenerationError(error),
+      (cause) =>
+        Effect.fail(
+          new TextGenerationError({
+            operation,
+            detail: "Failed to parse API response as JSON",
+            cause,
+          }),
+        ),
     ),
   );
 }
 
 export function makeOpenAiCompatibleTextGeneration(
   apiConfig: TextGenerationApiSettings,
+  httpClient: HttpClient.HttpClient,
 ): TextGeneration.TextGeneration["Service"] {
   const { baseUrl, apiKey, model } = apiConfig;
 
   const call = (prompt: string, operation: string): Effect.Effect<string, TextGenerationError> =>
-    callOpenAiCompatibleApi(baseUrl, apiKey, model, prompt, operation);
+    callOpenAiCompatibleApi(baseUrl, apiKey, model, prompt, operation, httpClient);
 
   return {
     generateCommitMessage: (input) =>

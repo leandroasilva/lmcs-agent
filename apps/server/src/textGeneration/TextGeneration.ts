@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as HttpClient from "effect/unstable/http/HttpClient";
 import type { ChatAttachment, ModelSelection, ProviderInstanceId } from "@lmcstools/core";
 import { TextGenerationError } from "@lmcstools/core";
 
@@ -140,6 +141,7 @@ const resolveInstance = (
 
 /** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
+  const httpClient = yield* HttpClient.HttpClient;
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const sourceControl = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
   const settingsService = yield* ServerSettings.ServerSettingsService;
@@ -160,7 +162,7 @@ export const make = Effect.gen(function* () {
       Effect.map((settings) => settings.textGenerationApi),
       Effect.flatMap((apiConfig) =>
         isTextGenerationApiConfigured(apiConfig)
-          ? Effect.succeed(makeOpenAiCompatibleTextGeneration(apiConfig))
+          ? Effect.succeed(makeOpenAiCompatibleTextGeneration(apiConfig, httpClient))
           : resolveInstance(registry, operation, instanceId),
       ),
     );

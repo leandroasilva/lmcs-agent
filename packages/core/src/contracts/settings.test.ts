@@ -7,6 +7,7 @@ import {
   ClientSettingsPatch,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
+  AgentConfigurationExport,
   resolveProviderInstanceEnabled,
   ServerSettings,
   ServerSettingsPatch,
@@ -17,6 +18,7 @@ const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
+const decodeAgentConfigurationExport = Schema.decodeUnknownSync(AgentConfigurationExport);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
@@ -741,6 +743,106 @@ describe("ServerSettings.providerInstances (slice-2 invariant)", () => {
       decodeServerSettings({
         providerInstances: { "1bad": { driver: "codex" } },
       }),
+    ).toThrow();
+  });
+});
+
+describe("ServerSettings.agentProfiles", () => {
+  it("defaults to an empty list and accepts server profile patches", () => {
+    expect(DEFAULT_SERVER_SETTINGS.agentProfiles).toEqual([]);
+    const patch = decodeServerSettingsPatch({
+      agentProfiles: [
+        {
+          id: "reviewer",
+          name: "Code reviewer",
+          description: "Reviews changes before they land.",
+          instructions: "Inspect the diff and report actionable issues.",
+          providerInstanceId: "codex",
+          model: "gpt-5-codex",
+        },
+      ],
+    });
+    expect(patch.agentProfiles).toHaveLength(1);
+  });
+
+  it("rejects profiles without instructions or a valid provider instance", () => {
+    expect(() =>
+      decodeServerSettingsPatch({
+        agentProfiles: [{ id: "reviewer", name: "Reviewer", description: "", instructions: "" }],
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeServerSettingsPatch({
+        agentProfiles: [
+          {
+            id: "reviewer",
+            name: "Reviewer",
+            description: "",
+            instructions: "Review code",
+            providerInstanceId: "invalid value",
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+});
+
+describe("ServerSettings.agentWorkflows", () => {
+  it("defaults to an empty list and accepts ordered manual steps", () => {
+    expect(DEFAULT_SERVER_SETTINGS.agentWorkflows).toEqual([]);
+    const patch = decodeServerSettingsPatch({
+      agentWorkflows: [
+        {
+          id: "release-check",
+          name: "Release check",
+          description: "Review and summarize a release.",
+          trigger: "manual",
+          enabled: true,
+          steps: [
+            {
+              id: "review",
+              name: "Review",
+              agentProfileId: "reviewer",
+              task: "Review the changes.",
+            },
+            {
+              id: "summary",
+              name: "Summarize",
+              agentProfileId: "writer",
+              task: "Summarize the findings.",
+            },
+          ],
+        },
+      ],
+    });
+    expect(patch.agentWorkflows?.[0]?.steps).toHaveLength(2);
+  });
+
+  it("rejects automatic triggers and workflows without steps", () => {
+    const base = {
+      id: "release-check",
+      name: "Release check",
+      description: "",
+      enabled: true,
+    };
+    expect(() =>
+      decodeServerSettingsPatch({ agentWorkflows: [{ ...base, trigger: "scheduled", steps: [] }] }),
+    ).toThrow();
+    expect(() =>
+      decodeServerSettingsPatch({ agentWorkflows: [{ ...base, trigger: "manual", steps: [] }] }),
+    ).toThrow();
+  });
+});
+
+describe("AgentConfigurationExport", () => {
+  it("accepts versioned bundles containing profiles and workflows", () => {
+    expect(decodeAgentConfigurationExport({ version: 1, profiles: [], workflows: [] })).toEqual({
+      version: 1,
+      profiles: [],
+      workflows: [],
+    });
+    expect(() =>
+      decodeAgentConfigurationExport({ version: 2, profiles: [], workflows: [] }),
     ).toThrow();
   });
 });

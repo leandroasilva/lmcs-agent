@@ -15,6 +15,7 @@ import type {
   OrchestrationCommand,
   OrchestrationEvent,
   ThreadId,
+  ProjectId,
 } from "@lmcstools/core";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -27,6 +28,12 @@ import type { OrchestrationAggregateReplayStats } from "../../persistence/Servic
 
 export interface OrchestrationThreadReplayRange {
   readonly threadId: ThreadId;
+  readonly fromSequenceExclusive: number;
+  readonly toSequenceInclusive: number;
+}
+
+export interface OrchestrationProjectReplayRange {
+  readonly projectId: ProjectId;
   readonly fromSequenceExclusive: number;
   readonly toSequenceInclusive: number;
 }
@@ -52,6 +59,11 @@ export interface OrchestrationEngineShape {
   /** Read only this thread's events through a captured authoritative head. */
   readonly readThreadEvents: (
     input: OrchestrationThreadReplayRange & { readonly limit?: number },
+  ) => Stream.Stream<OrchestrationEvent, OrchestrationEventStoreError>;
+
+  /** Read a bounded sequence window from one project aggregate. */
+  readonly readProjectEvents: (
+    input: OrchestrationProjectReplayRange & { readonly limit?: number },
   ) => Stream.Stream<OrchestrationEvent, OrchestrationEventStoreError>;
 
   /** Measure a bounded thread replay without decoding its event bodies. */

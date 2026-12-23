@@ -24,11 +24,11 @@ export function useAvailableSettingsSearchItems(scopeSearch: SettingsScopeSearch
   const primarySessionState = usePrimarySessionState();
   const localEnvironmentDisabled = isLocalEnvironmentDisabled();
   const desktopWsl = useEnvironmentQuery(
-    isElectron && !localEnvironmentDisabled ? desktopWslStateAtom : null,
+    isElectron() && !localEnvironmentDisabled ? desktopWslStateAtom : null,
   );
   const canManageLocalBackend =
     !localEnvironmentDisabled &&
-    (isElectron ||
+    (isElectron() ||
       ((primarySessionState.data?.authenticated &&
         primarySessionState.data.scopes?.includes(AuthAccessWriteScope)) ??
         false));

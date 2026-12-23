@@ -26,6 +26,11 @@ type NewTaskDraftRouteParams = {
   readonly pendingTaskId?: string | string[];
   readonly draftId?: string | string[];
   readonly incomingShareId?: string | string[];
+  readonly agentProviderInstanceId?: string | string[];
+  readonly agentModel?: string | string[];
+  readonly agentProfileId?: string | string[];
+  readonly agentInstructions?: string | string[];
+  readonly initialPrompt?: string | string[];
 };
 
 export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraftRouteParams>) {
@@ -34,6 +39,19 @@ export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraf
     ? params.pendingTaskId[0]
     : params.pendingTaskId;
   const draftId = Array.isArray(params.draftId) ? params.draftId[0] : params.draftId;
+  const agentProviderInstanceId = Array.isArray(params.agentProviderInstanceId)
+    ? params.agentProviderInstanceId[0]
+    : params.agentProviderInstanceId;
+  const agentModel = Array.isArray(params.agentModel) ? params.agentModel[0] : params.agentModel;
+  const agentProfileId = Array.isArray(params.agentProfileId)
+    ? params.agentProfileId[0]
+    : params.agentProfileId;
+  const agentInstructions = Array.isArray(params.agentInstructions)
+    ? params.agentInstructions[0]
+    : params.agentInstructions;
+  const initialPrompt = Array.isArray(params.initialPrompt)
+    ? params.initialPrompt[0]
+    : params.initialPrompt;
   const projects = useProjects();
   const { state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
@@ -168,6 +186,19 @@ export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraf
           }
           pendingTaskId={pendingTaskId}
           draftId={draftId}
+          initialAgentModelSelection={
+            agentProviderInstanceId || agentModel
+              ? {
+                  ...(agentProviderInstanceId
+                    ? { providerInstanceId: agentProviderInstanceId }
+                    : {}),
+                  ...(agentModel ? { model: agentModel } : {}),
+                }
+              : undefined
+          }
+          initialAgentProfileId={agentProfileId}
+          initialAgentInstructions={agentInstructions}
+          initialPrompt={initialPrompt}
         />
       )}
     </>

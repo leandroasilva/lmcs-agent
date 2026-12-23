@@ -200,6 +200,8 @@ type NewTaskFlowContextValue = {
     options?: {
       /** The live checkout, recorded as a local task's branch when it sends now. */
       readonly currentCheckoutBranch?: string | null;
+      readonly agentProfileId?: string;
+      readonly agentInstructions?: string;
     },
   ) => QueuedThreadMessage | null;
   readonly setPrompt: (value: string) => void;
@@ -962,7 +964,11 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
   const buildPendingTaskMessage = useCallback(
     (
       metadata: TurnCommandMetadata,
-      options?: { readonly currentCheckoutBranch?: string | null },
+      options?: {
+        readonly currentCheckoutBranch?: string | null;
+        readonly agentProfileId?: string;
+        readonly agentInstructions?: string;
+      },
     ): QueuedThreadMessage | null => {
       if (!selectedProject || !selectedProjectDraftKey) {
         return null;
@@ -1028,6 +1034,18 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
             currentCheckoutBranch: options?.currentCheckoutBranch ?? null,
           }),
           worktreePath: mode === "worktree" ? null : (workspaceSelection?.worktreePath ?? null),
+          ...((options?.agentProfileId ?? editingPendingTask?.creation?.agentProfileId)
+            ? {
+                agentProfileId:
+                  options?.agentProfileId ?? editingPendingTask?.creation?.agentProfileId,
+              }
+            : {}),
+          ...((options?.agentInstructions ?? editingPendingTask?.creation?.agentInstructions)
+            ? {
+                agentInstructions:
+                  options?.agentInstructions ?? editingPendingTask?.creation?.agentInstructions,
+              }
+            : {}),
           // The draft only carries the flag when the user touched it; fall
           // back to the resolved default (server settings) so queued tasks
           // drain with the same origin mode the composer displayed.

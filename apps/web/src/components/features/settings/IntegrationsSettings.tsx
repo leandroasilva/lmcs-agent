@@ -203,7 +203,7 @@ const isValidDimension = (value: number) =>
  * iPad, not an anonymous custom size.
  */
 const rotateViewport = (
-  viewport: Exclude<PreviewViewportSetting, { readonly _tag: "fill" }>,
+  viewport: Exclude<PreviewViewportSetting, { readonly _tag: "fill" } | { readonly _tag: "dual" }>,
 ): PreviewViewportSetting => ({
   ...viewport,
   width: viewport.height,
@@ -228,7 +228,7 @@ function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
     );
   };
 
-  const sized = viewport._tag === "fill" ? null : viewport;
+  const sized = viewport._tag === "fill" || viewport._tag === "dual" ? null : viewport;
   const presentedSize = {
     width: sized?.width ?? RESPONSIVE_SEED_SIZE.width,
     height: sized?.height ?? RESPONSIVE_SEED_SIZE.height,
@@ -1523,7 +1523,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
 export function IntegrationsSettingsPanel() {
   const { t } = useTranslation();
   // Client-local preview defaults are editable only where the preview exists.
-  const previewDefaultsDisabled = !isElectron;
+  const previewDefaultsDisabled = !isElectron();
   const previewDefaults = (
     <>
       <BrowserProfilesSetting disabled={previewDefaultsDisabled} />

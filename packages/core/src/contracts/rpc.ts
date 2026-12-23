@@ -1307,6 +1307,25 @@ const WsOrchestrationDispatchCommandRpc = Rpc.make(ORCHESTRATION_WS_METHODS.disp
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationGetAgentWorkflowRunsRpc = Rpc.make(
+  ORCHESTRATION_WS_METHODS.getAgentWorkflowRuns,
+  {
+    payload: OrchestrationRpcSchemas.getAgentWorkflowRuns.input,
+    success: OrchestrationRpcSchemas.getAgentWorkflowRuns.output,
+    error: Schema.Union([OrchestrationGetSnapshotError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationSubscribeAgentWorkflowRunsRpc = Rpc.make(
+  ORCHESTRATION_WS_METHODS.subscribeAgentWorkflowRuns,
+  {
+    payload: OrchestrationRpcSchemas.subscribeAgentWorkflowRuns.input,
+    success: OrchestrationRpcSchemas.subscribeAgentWorkflowRuns.output,
+    error: EnvironmentAuthorizationError,
+    stream: true,
+  },
+);
+
 const WsOrchestrationGetWorkflowScriptRpc = Rpc.make(ORCHESTRATION_WS_METHODS.getWorkflowScript, {
   payload: OrchestrationRpcSchemas.getWorkflowScript.input,
   success: OrchestrationRpcSchemas.getWorkflowScript.output,
@@ -1569,6 +1588,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeResourceTelemetryRpc,
   WsSubscribeProviderRuntimeEventsRpc,
   WsOrchestrationDispatchCommandRpc,
+  WsOrchestrationGetAgentWorkflowRunsRpc,
+  WsOrchestrationSubscribeAgentWorkflowRunsRpc,
   WsOrchestrationGetWorkflowScriptRpc,
   WsOrchestrationGetTurnDiffRpc,
   WsOrchestrationGetFullThreadDiffRpc,

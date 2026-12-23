@@ -135,11 +135,16 @@ function isSamePreviewViewport(
   right: PreviewViewportSetting,
 ): boolean {
   if (left._tag !== right._tag) return false;
-  if (left._tag === "fill" || right._tag === "fill") return true;
-  if (left.width !== right.width || left.height !== right.height) return false;
-  return left._tag === "preset" && right._tag === "preset"
-    ? left.presetId === right.presetId
-    : true;
+  if (left._tag === "fill" || left._tag === "dual") return true;
+  if (left._tag === "freeform") {
+    return right._tag === "freeform" && left.width === right.width && left.height === right.height;
+  }
+  return (
+    right._tag === "preset" &&
+    left.width === right.width &&
+    left.height === right.height &&
+    left.presetId === right.presetId
+  );
 }
 
 /** Labels the browser-default rows that differ from the defaults. */

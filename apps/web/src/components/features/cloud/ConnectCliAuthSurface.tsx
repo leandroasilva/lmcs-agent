@@ -58,7 +58,7 @@ export function ConnectCliAuthorizeSurface() {
     clerk.openSignIn(
       resolveClerkSignInProps(
         connectCliSignInRedirectUrl(request, window.location.href),
-        isElectron,
+        isElectron(),
       ),
     );
   }, [clerk, request]);

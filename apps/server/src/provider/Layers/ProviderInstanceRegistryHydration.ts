@@ -75,37 +75,22 @@ export const deriveProviderInstanceConfigMap = (
 ): ProviderInstanceConfigMap => {
   const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
 
-  // Debug: log available providers in settings
-  console.log("[DEBUG] settings.providers keys:", Object.keys(settings.providers));
-  console.log("[DEBUG] settings.providerInstances keys:", Object.keys(settings.providerInstances));
-  console.log("[DEBUG] BUILT_IN_DRIVERS count:", BUILT_IN_DRIVERS.length);
-
   for (const driver of BUILT_IN_DRIVERS) {
     const instanceId = defaultInstanceIdForDriver(driver.driverKind);
-    console.log("[DEBUG] Processing driver:", driver.driverKind, "-> instanceId:", instanceId);
 
-    if (instanceId in merged) {
-      console.log("[DEBUG]   -> Already in merged (providerInstances), skipping");
-      continue;
-    }
+    if (instanceId in merged) continue;
 
     const legacyKey = driver.driverKind as keyof ServerSettings["providers"];
     const legacyConfig = settings.providers[legacyKey];
-    console.log("[DEBUG]   -> legacyKey:", legacyKey, "legacyConfig:", legacyConfig);
 
-    if (legacyConfig === undefined) {
-      console.log("[DEBUG]   -> legacyConfig is undefined, skipping");
-      continue;
-    }
+    if (legacyConfig === undefined) continue;
 
     merged[instanceId] = {
       driver: driver.driverKind,
       config: legacyConfig,
     };
-    console.log("[DEBUG]   -> Added to merged");
   }
 
-  console.log("[DEBUG] Final merged keys:", Object.keys(merged));
   return merged as ProviderInstanceConfigMap;
 };
 

@@ -57,7 +57,7 @@ const priceTargetsAtom = Atom.make((get): readonly UsagePriceTarget[] =>
     };
     const isPrimary = environment.entry.target._tag === "PrimaryConnectionTarget";
     const access = isPrimary
-      ? resolvePrimaryOperateAccess({ ...sessionAccess, isPrimary, hasDesktopBridge: isElectron })
+      ? resolvePrimaryOperateAccess({ ...sessionAccess, isPrimary, hasDesktopBridge: isElectron() })
       : resolveRemoteOperateAccess(sessionAccess);
     return {
       environmentId,

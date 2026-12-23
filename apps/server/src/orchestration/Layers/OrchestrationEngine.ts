@@ -66,6 +66,12 @@ function commandToAggregateRef(command: OrchestrationCommand): {
   readonly aggregateId: ProjectId | ThreadId;
 } {
   switch (command.type) {
+    case "agent.workflow-run.create":
+    case "agent.workflow-run.update":
+    case "agent.workflow-run.start":
+    case "agent.workflow-run.retry":
+    case "agent.workflow-run.cancel":
+    case "agent.workflow-run.resume":
     case "project.create":
     case "project.meta.update":
     case "project.delete":
@@ -425,6 +431,12 @@ const makeOrchestrationEngine = Effect.gen(function* () {
   const readThreadEvents: OrchestrationEngineShape["readThreadEvents"] = ({ threadId, ...range }) =>
     eventStore.readAggregateRange({ ...range, aggregateKind: "thread", aggregateId: threadId });
 
+  const readProjectEvents: OrchestrationEngineShape["readProjectEvents"] = ({
+    projectId,
+    ...range
+  }) =>
+    eventStore.readAggregateRange({ ...range, aggregateKind: "project", aggregateId: projectId });
+
   const getThreadReplayStats: OrchestrationEngineShape["getThreadReplayStats"] = ({
     threadId,
     ...range
@@ -450,6 +462,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
   return {
     readEvents,
     readThreadEvents,
+    readProjectEvents,
     getThreadReplayStats,
     dispatch,
     subscribeDomainEvents: PubSub.subscribe(eventPubSub).pipe(Effect.map(Stream.fromSubscription)),

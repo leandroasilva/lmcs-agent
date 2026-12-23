@@ -75,7 +75,7 @@ function useEnvironmentOperateAccess(environmentId: EnvironmentId) {
   const primarySession = usePrimarySessionState();
   const remoteSession = useEnvironmentSessionState(environmentId);
   if (isPrimary) {
-    return isElectron
+    return isElectron()
       ? "granted"
       : resolvePrimaryOperateAccess({
           isPrimary: true,

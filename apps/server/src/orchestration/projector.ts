@@ -9,6 +9,7 @@ import type {
 } from "@lmcstools/core";
 import {
   isImportedAgentSessionMessageId,
+  AgentWorkflowRun,
   OrchestrationCheckpointSummary,
   OrchestrationMessage,
   OrchestrationSession,
@@ -333,6 +334,12 @@ export function projectEvent(
   };
 
   switch (event.type) {
+    case "agent.workflow-run.created":
+    case "agent.workflow-run.updated":
+      return decodeForEvent(AgentWorkflowRun, event.payload, event.type, "payload").pipe(
+        Effect.as(nextBase),
+      );
+
     case "project.created":
       return decodeForEvent(ProjectCreatedPayload, event.payload, event.type, "payload").pipe(
         Effect.map((payload) => {
@@ -431,6 +438,8 @@ export function projectEvent(
             interactionMode: payload.interactionMode,
             branch: payload.branch,
             worktreePath: payload.worktreePath,
+            ...(payload.agentProfileId ? { agentProfileId: payload.agentProfileId } : {}),
+            ...(payload.agentInstructions ? { agentInstructions: payload.agentInstructions } : {}),
             pullRequests: [],
             branchPullRequest: null,
             latestTurn: null,
@@ -633,6 +642,9 @@ export function projectEvent(
                 : {}),
               ...(payload.modelSelection !== undefined
                 ? { modelSelection: payload.modelSelection }
+                : {}),
+              ...(payload.agentProfileId !== undefined
+                ? { agentProfileId: payload.agentProfileId }
                 : {}),
               ...(payload.branch !== undefined ? { branch: payload.branch } : {}),
               ...(payload.worktreePath !== undefined ? { worktreePath: payload.worktreePath } : {}),

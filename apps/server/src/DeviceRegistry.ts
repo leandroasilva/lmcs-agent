@@ -5,6 +5,7 @@
  * by Redis or the database to support multi-instance deployments.
  */
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -35,7 +36,7 @@ export class DeviceRegistry extends Context.Service<
     readonly listDevices: () => Effect.Effect<readonly DeviceInfo[]>;
     readonly updateDevicePresence: (deviceId: string) => Effect.Effect<void>;
   }
->()("@lmcstools/server/DeviceRegistry") {}
+>()("lmcs/DeviceRegistry") {}
 
 export const make = Effect.gen(function* () {
   const devices = yield* Ref.make<Map<string, DeviceInfo>>(new Map());
@@ -46,7 +47,7 @@ export const make = Effect.gen(function* () {
     name: string;
     platform: string;
   }) {
-    const now = Date.now();
+    const now = yield* Clock.currentTimeMillis;
     const info: DeviceInfo = {
       deviceId: device.deviceId,
       token: device.token,
@@ -99,6 +100,7 @@ export const make = Effect.gen(function* () {
   const updateDevicePresence = Effect.fn("DeviceRegistry.updateDevicePresence")(function* (
     deviceId: string,
   ) {
+    const now = yield* Clock.currentTimeMillis;
     yield* Ref.update(devices, (map) => {
       const device = map.get(deviceId);
       if (!device) return map;
@@ -106,7 +108,7 @@ export const make = Effect.gen(function* () {
       const newMap = new Map(map);
       newMap.set(deviceId, {
         ...device,
-        lastSeenAt: Date.now(),
+        lastSeenAt: now,
         connected: true,
       });
       return newMap;
