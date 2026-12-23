@@ -21,6 +21,7 @@ import { ProviderInstallation } from "../Services/ProviderInstallation.ts";
 import { ProviderRegistry } from "../Services/ProviderRegistry.ts";
 import {
   providerInstallationCanCancel,
+  providerInstallationCommandFailureMessage,
   providerInstallationFailed,
   providerInstallationPackage,
   providerPackageManagerFromLockKey,
@@ -155,8 +156,8 @@ export const layer = Layer.effect(
         const failed = providerInstallationFailed(
           state,
           result._tag === "Failure"
-            ? "The provider package command failed. Check that npm is installed and try again."
-            : `${packageManager} ${action} exited with code ${result.success}.`,
+            ? providerInstallationCommandFailureMessage(packageManager, action)
+            : providerInstallationCommandFailureMessage(packageManager, action, result.success),
         );
         yield* publish(instanceId, failed);
         return;

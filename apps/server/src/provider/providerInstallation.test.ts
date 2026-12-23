@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/unstable/process";
 import {
   providerInstallationCanCancel,
+  providerInstallationCommandFailureMessage,
   providerInstallationCommand,
   providerInstallationFailed,
   providerInstallationPackage,
@@ -99,6 +100,16 @@ describe("providerInstallationCommand", () => {
       "--global",
       "opencode-ai",
     ]);
+  });
+});
+
+describe("providerInstallationCommandFailureMessage", () => {
+  it("names the active manager for failed commands and non-zero exits", () => {
+    expect(providerInstallationCommandFailureMessage("bun", "install")).toContain("bun");
+    expect(providerInstallationCommandFailureMessage("vp", "remove")).toContain("vp");
+    expect(providerInstallationCommandFailureMessage("pnpm", "install", 17)).toBe(
+      "pnpm install exited with code 17.",
+    );
   });
 });
 
