@@ -34,7 +34,7 @@ describe("providerPackageManagerFromLockKey", () => {
     expect(providerPackageManagerFromLockKey("npm-global")).toBe("npm");
     expect(providerPackageManagerFromLockKey("bun-global")).toBe("bun");
     expect(providerPackageManagerFromLockKey("pnpm-global")).toBe("pnpm");
-    expect(providerPackageManagerFromLockKey("vite-plus-global")).toBeUndefined();
+    expect(providerPackageManagerFromLockKey("vite-plus-global")).toBe("vp");
     expect(providerPackageManagerFromLockKey("codex-native")).toBeUndefined();
     expect(providerPackageManagerFromLockKey(undefined)).toBeUndefined();
   });
@@ -59,6 +59,11 @@ describe("providerInstallationCommand", () => {
     ]);
     expect(providerInstallationCommand("pnpm", "remove", "opencode-ai")).toEqual([
       "remove",
+      "--global",
+      "opencode-ai",
+    ]);
+    expect(providerInstallationCommand("vp", "remove", "opencode-ai")).toEqual([
+      "uninstall",
       "--global",
       "opencode-ai",
     ]);

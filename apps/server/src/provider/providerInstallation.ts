@@ -8,7 +8,7 @@ const packages = new Map<ProviderDriverKind, string>([
 
 export const providerInstallationPackage = (driver: ProviderDriverKind) => packages.get(driver);
 
-export type ProviderPackageManager = "npm" | "bun" | "pnpm";
+export type ProviderPackageManager = "npm" | "bun" | "pnpm" | "vp";
 
 export const providerPackageManagerFromLockKey = (
   lockKey: string | undefined,
@@ -20,6 +20,8 @@ export const providerPackageManagerFromLockKey = (
       return "bun";
     case "pnpm-global":
       return "pnpm";
+    case "vite-plus-global":
+      return "vp";
     default:
       return undefined;
   }
@@ -31,6 +33,10 @@ export const providerInstallationCommand = (
   packageName: string,
 ): ReadonlyArray<string> => {
   if (manager === "npm")
+    return action === "install"
+      ? ["install", "--global", packageName]
+      : ["uninstall", "--global", packageName];
+  if (manager === "vp")
     return action === "install"
       ? ["install", "--global", packageName]
       : ["uninstall", "--global", packageName];
