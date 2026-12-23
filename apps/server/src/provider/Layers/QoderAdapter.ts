@@ -692,12 +692,7 @@ export function makeQoderAdapter(
       Effect.gen(function* () {
         const allSessions = yield* Ref.get(sessions);
         const context = allSessions.get(threadId);
-        if (!context) {
-          return yield* new ProviderAdapterSessionNotFoundError({
-            provider: PROVIDER,
-            threadId,
-          });
-        }
+        if (!context) return;
 
         context.stopped = true;
         context.turnInterrupted = true;

@@ -92,7 +92,7 @@ export const spawnAndCollect = (binaryPath: string, command: ChildProcess.Comman
         collectStreamAsString(child.stderr),
         child.exitCode.pipe(
           Effect.map(Number),
-          Effect.catchTag("PlatformError", () => Effect.succeed(-1)),
+          Effect.orElseSucceed(() => -1),
         ),
       ],
       { concurrency: "unbounded" },
