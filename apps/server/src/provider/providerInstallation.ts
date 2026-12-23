@@ -40,6 +40,10 @@ export const providerInstallationCommand = (
     return action === "install"
       ? ["install", "--global", packageName]
       : ["uninstall", "--global", packageName];
+  if (manager === "pnpm")
+    return action === "install"
+      ? ["add", "--global", `--allow-build=${packageName}`, packageName]
+      : ["remove", "--global", packageName];
   return action === "install"
     ? ["add", "--global", packageName]
     : ["remove", "--global", packageName];

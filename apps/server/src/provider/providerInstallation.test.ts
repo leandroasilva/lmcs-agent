@@ -59,6 +59,12 @@ describe("providerInstallationCommand", () => {
       "--global",
       "opencode-ai",
     ]);
+    expect(providerInstallationCommand("pnpm", "install", "opencode-ai")).toEqual([
+      "add",
+      "--global",
+      "--allow-build=opencode-ai",
+      "opencode-ai",
+    ]);
     expect(providerInstallationCommand("pnpm", "remove", "opencode-ai")).toEqual([
       "remove",
       "--global",
@@ -145,7 +151,12 @@ it.layer(NodeServices.layer)("provider package subprocess", (it) => {
       );
       expect(exitCode).toBe(7);
       expect(spawned?.command).toBe("pnpm");
-      expect(spawned?.args).toEqual(["add", "--global", "opencode-ai"]);
+      expect(spawned?.args).toEqual([
+        "add",
+        "--global",
+        "--allow-build=opencode-ai",
+        "opencode-ai",
+      ]);
       expect(killed).toBe(true);
     }),
   );
