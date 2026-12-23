@@ -17,8 +17,6 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
-import * as NodePath from "node:path";
-import * as NodeFSP from "node:fs/promises";
 
 import {
   GitCommandError,
@@ -2391,18 +2389,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
     const conflicts: GitConflict[] = [];
     for (const filePath of conflictedFiles) {
-      const fullPath = NodePath.join(cwd, filePath);
-      const content = yield* Effect.tryPromise({
-        try: () => NodeFSP.readFile(fullPath, "utf8"),
-        catch: (cause) =>
-          new GitCommandError({
-            operation: "GitVcsDriver.getConflicts.readFile",
-            command: `read ${filePath}`,
-            cwd,
-            detail: `Failed to read ${filePath}`,
-            cause,
-          }),
-      });
+      const fullPath = path.join(cwd, filePath);
+      const content = yield* fileSystem.readFileString(fullPath).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation: "GitVcsDriver.getConflicts.readFile",
+              command: `read ${filePath}`,
+              cwd,
+              detail: `Failed to read ${filePath}`,
+              cause,
+            }),
+        ),
+      );
 
       // Parse conflict markers
       const ours: string[] = [];
@@ -2441,24 +2440,25 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     "resolveConflict",
   )(function* (input) {
     const { cwd, path: filePath, resolution, manualContent } = input;
-    const fullPath = NodePath.join(cwd, filePath);
+    const fullPath = path.join(cwd, filePath);
 
     let content: string;
     if (resolution === "manual" && manualContent) {
       content = manualContent;
     } else {
       // Read current content and extract the appropriate version
-      const currentContent = yield* Effect.tryPromise({
-        try: () => NodeFSP.readFile(fullPath, "utf8"),
-        catch: (cause) =>
-          new GitCommandError({
-            operation: "GitVcsDriver.resolveConflict.readFile",
-            command: `read ${filePath}`,
-            cwd,
-            detail: `Failed to read ${filePath}`,
-            cause,
-          }),
-      });
+      const currentContent = yield* fileSystem.readFileString(fullPath).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation: "GitVcsDriver.resolveConflict.readFile",
+              command: `read ${filePath}`,
+              cwd,
+              detail: `Failed to read ${filePath}`,
+              cause,
+            }),
+        ),
+      );
       const lines = currentContent.split("\n");
       const result: string[] = [];
       let section: "ours" | "theirs" | "base" | "other" = "other";
@@ -2483,17 +2483,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       content = result.join("\n");
     }
 
-    yield* Effect.tryPromise({
-      try: () => NodeFSP.writeFile(fullPath, content),
-      catch: (cause) =>
-        new GitCommandError({
-          operation: "GitVcsDriver.resolveConflict.writeFile",
-          command: `write ${filePath}`,
-          cwd,
-          detail: `Failed to write ${filePath}`,
-          cause,
-        }),
-    });
+    yield* fileSystem.writeFileString(fullPath, content).pipe(
+      Effect.mapError(
+        (cause) =>
+          new GitCommandError({
+            operation: "GitVcsDriver.resolveConflict.writeFile",
+            command: `write ${filePath}`,
+            cwd,
+            detail: `Failed to write ${filePath}`,
+            cause,
+          }),
+      ),
+    );
     yield* executeGit("GitVcsDriver.resolveConflict.add", cwd, ["add", filePath], {
       timeoutMs: 30_000,
       fallbackErrorDetail: `Failed to stage ${filePath}`,
