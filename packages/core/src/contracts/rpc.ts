@@ -281,8 +281,17 @@ import {
   SourceControlRepositoryLookupInput,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
+import {
+  DatabaseConnectInput,
+  DatabaseExecuteInput,
+  DatabaseOperationError,
+  DatabaseQueryResult,
+} from "./database.ts";
 
 export const WS_METHODS = {
+  databaseTestConnection: "database.testConnection",
+  databaseListObjects: "database.listObjects",
+  databaseExecute: "database.execute",
   // Project registry methods
   projectsList: "projects.list",
   projectsAdd: "projects.add",
@@ -472,7 +481,7 @@ const WsServerRemoveKeybindingRpc = Rpc.make(WS_METHODS.serverRemoveKeybinding, 
 const WsServerProbeRpc = Rpc.make(WS_METHODS.serverProbe, {
   payload: Schema.Struct({}),
   success: Schema.Struct({}),
-  error: EnvironmentAuthorizationError,
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetConfigRpc = Rpc.make(WS_METHODS.serverGetConfig, {
@@ -935,6 +944,35 @@ const WsSourceControlPublishRepositoryRpc = Rpc.make(WS_METHODS.sourceControlPub
   payload: SourceControlPublishRepositoryInput,
   success: SourceControlPublishRepositoryResult,
   error: Schema.Union([SourceControlRepositoryError, EnvironmentAuthorizationError]),
+});
+
+const WsDatabaseTestConnectionRpc = Rpc.make(WS_METHODS.databaseTestConnection, {
+  payload: DatabaseConnectInput,
+  success: Schema.Struct({ serverVersion: Schema.String }),
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseListObjectsRpc = Rpc.make(WS_METHODS.databaseListObjects, {
+  payload: DatabaseConnectInput,
+  success: Schema.Array(
+    Schema.Struct({
+      name: TrimmedNonEmptyString,
+      kind: Schema.Literals(["database", "schema", "table", "view", "collection", "index"]),
+      schema: Schema.optional(Schema.String),
+      children: Schema.Array(
+        Schema.Struct({
+          name: TrimmedNonEmptyString,
+          kind: Schema.Literals(["database", "schema", "table", "view", "collection", "index"]),
+          schema: Schema.optional(Schema.String),
+        }),
+      ),
+    }),
+  ),
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseExecuteRpc = Rpc.make(WS_METHODS.databaseExecute, {
+  payload: DatabaseExecuteInput,
+  success: DatabaseQueryResult,
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
 });
 
 const WsProjectsSearchEntriesRpc = Rpc.make(WS_METHODS.projectsSearchEntries, {
@@ -1515,6 +1553,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
+  WsDatabaseTestConnectionRpc,
+  WsDatabaseListObjectsRpc,
+  WsDatabaseExecuteRpc,
   WsProjectCloneStartRpc,
   WsProjectCloneCancelRpc,
   WsProjectCloneRetryRpc,

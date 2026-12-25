@@ -33,6 +33,7 @@
     "diff": "8.0.3",
     "effect": "catalog:",
     "node-pty": "^1.1.0",
+    "pg": "^8.23.1",
     "stream-chain": "^4.2.5",
     "stream-json": "3.6.0",
     "yaml": "catalog:",
@@ -44,6 +45,7 @@
     "@lmcstools/network": "workspace:*",
     "@lmcstools/providers": "workspace:*",
     "@types/node": "catalog:",
+    "@types/pg": "^8.23.1",
     "@types/yauzl": "^3.4.0",
     "vite-plus": "catalog:"
   },

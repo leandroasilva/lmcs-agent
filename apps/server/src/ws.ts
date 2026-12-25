@@ -182,6 +182,8 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as RelayClient from "@lmcstools/core/relayClient";
+import { listPostgresObjects, testPostgresConnection } from "./database/PostgresDriver.ts";
+import { DatabaseOperationError } from "@lmcstools/core";
 
 const safeProviderSetupError = (error: ProviderSetupError) =>
   new ProviderSetupError({
@@ -3221,6 +3223,46 @@ const makeWsRpcLayer = (
             {
               "rpc.aggregate": "pull-requests",
             },
+          ),
+        [WS_METHODS.databaseTestConnection]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.databaseTestConnection,
+            input.connection.engine === "postgresql"
+              ? Effect.tryPromise({
+                  try: () => testPostgresConnection(input),
+                  catch: () =>
+                    new DatabaseOperationError({
+                      operation: "connect",
+                      detail: "The connection could not be established.",
+                    }),
+                })
+              : Effect.fail(
+                  new DatabaseOperationError({
+                    operation: "connect",
+                    detail: "This database engine is not available yet.",
+                  }),
+                ),
+            { "rpc.aggregate": "database" },
+          ),
+        [WS_METHODS.databaseListObjects]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.databaseListObjects,
+            input.connection.engine === "postgresql"
+              ? Effect.tryPromise({
+                  try: () => listPostgresObjects(input),
+                  catch: () =>
+                    new DatabaseOperationError({
+                      operation: "objects",
+                      detail: "Could not load database objects.",
+                    }),
+                })
+              : Effect.fail(
+                  new DatabaseOperationError({
+                    operation: "objects",
+                    detail: "This database engine is not available yet.",
+                  }),
+                ),
+            { "rpc.aggregate": "database" },
           ),
         [WS_METHODS.sourceControlLookupRepository]: (input) =>
           observeRpcEffect(
