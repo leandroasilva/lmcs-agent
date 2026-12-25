@@ -281,8 +281,23 @@ import {
   SourceControlRepositoryLookupInput,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
+import {
+  DatabaseConnectInput,
+  DatabaseConnection,
+  DatabaseConnectionIdInput,
+  DatabaseExecuteInput,
+  DatabaseOperationError,
+  DatabaseQueryResult,
+  DatabaseSavedQueryInput,
+} from "./database.ts";
 
 export const WS_METHODS = {
+  databaseTestConnection: "database.testConnection",
+  databaseListConnections: "database.listConnections",
+  databaseSaveConnection: "database.saveConnection",
+  databaseRemoveConnection: "database.removeConnection",
+  databaseListObjects: "database.listObjects",
+  databaseExecute: "database.execute",
   // Project registry methods
   projectsList: "projects.list",
   projectsAdd: "projects.add",
@@ -472,7 +487,7 @@ const WsServerRemoveKeybindingRpc = Rpc.make(WS_METHODS.serverRemoveKeybinding, 
 const WsServerProbeRpc = Rpc.make(WS_METHODS.serverProbe, {
   payload: Schema.Struct({}),
   success: Schema.Struct({}),
-  error: EnvironmentAuthorizationError,
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetConfigRpc = Rpc.make(WS_METHODS.serverGetConfig, {
@@ -935,6 +950,50 @@ const WsSourceControlPublishRepositoryRpc = Rpc.make(WS_METHODS.sourceControlPub
   payload: SourceControlPublishRepositoryInput,
   success: SourceControlPublishRepositoryResult,
   error: Schema.Union([SourceControlRepositoryError, EnvironmentAuthorizationError]),
+});
+
+const WsDatabaseTestConnectionRpc = Rpc.make(WS_METHODS.databaseTestConnection, {
+  payload: Schema.Union([DatabaseConnectInput, DatabaseConnectionIdInput]),
+  success: Schema.Struct({ serverVersion: Schema.String }),
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseListConnectionsRpc = Rpc.make(WS_METHODS.databaseListConnections, {
+  payload: Schema.Struct({ projectId: TrimmedNonEmptyString }),
+  success: Schema.Array(DatabaseConnection),
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseSaveConnectionRpc = Rpc.make(WS_METHODS.databaseSaveConnection, {
+  payload: DatabaseConnectInput,
+  success: DatabaseConnection,
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseRemoveConnectionRpc = Rpc.make(WS_METHODS.databaseRemoveConnection, {
+  payload: Schema.Struct({ projectId: TrimmedNonEmptyString, connectionId: TrimmedNonEmptyString }),
+  success: Schema.Void,
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseListObjectsRpc = Rpc.make(WS_METHODS.databaseListObjects, {
+  payload: Schema.Union([DatabaseConnectInput, DatabaseConnectionIdInput]),
+  success: Schema.Array(
+    Schema.Struct({
+      name: TrimmedNonEmptyString,
+      kind: Schema.Literals(["database", "schema", "table", "view", "collection", "index"]),
+      schema: Schema.optional(Schema.String),
+      children: Schema.Array(
+        Schema.Struct({
+          name: TrimmedNonEmptyString,
+          kind: Schema.Literals(["database", "schema", "table", "view", "collection", "index"]),
+          schema: Schema.optional(Schema.String),
+        }),
+      ),
+    }),
+  ),
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseExecuteRpc = Rpc.make(WS_METHODS.databaseExecute, {
+  payload: Schema.Union([DatabaseExecuteInput, DatabaseSavedQueryInput]),
+  success: DatabaseQueryResult,
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
 });
 
 const WsProjectsSearchEntriesRpc = Rpc.make(WS_METHODS.projectsSearchEntries, {
@@ -1515,6 +1574,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
+  WsDatabaseTestConnectionRpc,
+  WsDatabaseListConnectionsRpc,
+  WsDatabaseSaveConnectionRpc,
+  WsDatabaseRemoveConnectionRpc,
+  WsDatabaseListObjectsRpc,
+  WsDatabaseExecuteRpc,
   WsProjectCloneStartRpc,
   WsProjectCloneCancelRpc,
   WsProjectCloneRetryRpc,

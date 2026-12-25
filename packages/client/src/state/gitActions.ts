@@ -38,6 +38,45 @@ export type GitActionRequestInput = Pick<
   "action" | "commitMessage" | "featureBranch" | "filePaths"
 >;
 
+/** Shared Git state used by repository menus and quick actions. */
+export function getGitActionAvailability(
+  gitStatus: VcsStatusResult,
+  isBusy: boolean,
+  hasPrimaryRemote = true,
+  allowPushWithWorkingTreeChanges = false,
+) {
+  const hasBranch = gitStatus.refName !== null;
+  const hasChanges = gitStatus.hasWorkingTreeChanges;
+  const hasOpenPr = gitStatus.pr?.state === "open";
+  const isBehind = gitStatus.behindCount > 0;
+  const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
+  const canPushWithoutUpstream = hasPrimaryRemote && !gitStatus.hasUpstream;
+  return {
+    hasBranch,
+    hasChanges,
+    hasOpenPr,
+    isBehind,
+    hasDefaultBranchDelta,
+    canCommit: !isBusy && hasChanges,
+    canPush:
+      !isBusy &&
+      hasBranch &&
+      (allowPushWithWorkingTreeChanges || !hasChanges) &&
+      !isBehind &&
+      gitStatus.aheadCount > 0 &&
+      (gitStatus.hasUpstream || canPushWithoutUpstream),
+    canCreatePr:
+      !isBusy &&
+      hasBranch &&
+      !hasChanges &&
+      !hasOpenPr &&
+      hasDefaultBranchDelta &&
+      !isBehind &&
+      (gitStatus.hasUpstream || canPushWithoutUpstream),
+    canOpenPr: !isBusy && hasOpenPr,
+  };
+}
+
 export function buildMenuItems(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
@@ -45,28 +84,11 @@ export function buildMenuItems(
 ): GitActionMenuItem[] {
   if (!gitStatus) return [];
 
-  const hasBranch = gitStatus.refName !== null;
-  const hasChanges = gitStatus.hasWorkingTreeChanges;
-  const hasOpenPr = gitStatus.pr?.state === "open";
-  const isBehind = gitStatus.behindCount > 0;
-  const canPushWithoutUpstream = hasOriginRemote && !gitStatus.hasUpstream;
-  const canCommit = !isBusy && hasChanges;
-  const canPush =
-    !isBusy &&
-    hasBranch &&
-    !hasChanges &&
-    !isBehind &&
-    gitStatus.aheadCount > 0 &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
-  const canCreatePr =
-    !isBusy &&
-    hasBranch &&
-    !hasChanges &&
-    !hasOpenPr &&
-    gitStatus.aheadCount > 0 &&
-    !isBehind &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
-  const canOpenPr = !isBusy && hasOpenPr;
+  const { canCommit, canPush, canCreatePr, canOpenPr, hasOpenPr } = getGitActionAvailability(
+    gitStatus,
+    isBusy,
+    hasOriginRemote,
+  );
 
   return [
     {
@@ -123,11 +145,9 @@ export function resolveQuickAction(
     };
   }
 
-  const hasBranch = gitStatus.refName !== null;
-  const hasChanges = gitStatus.hasWorkingTreeChanges;
-  const hasOpenPr = gitStatus.pr?.state === "open";
+  const availability = getGitActionAvailability(gitStatus, isBusy, hasOriginRemote);
+  const { hasBranch, hasChanges, hasOpenPr, isBehind, hasDefaultBranchDelta } = availability;
   const isAhead = gitStatus.aheadCount > 0;
-  const isBehind = gitStatus.behindCount > 0;
   const isDiverged = isAhead && isBehind;
 
   if (!hasBranch) {

@@ -8,6 +8,7 @@
 - [Working with threads](./user/thread-sidebar.md)
 - [Permission modes](./user/permission-modes.md)
 - [Terminal history](./user/terminal.md)
+- [Project databases](./user/database.md)
 - [Source control](./user/source-control.md)
 - [Agents and workflows](./user/agents.md)
 - [Project settings](./user/project-settings.md)
