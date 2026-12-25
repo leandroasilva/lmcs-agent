@@ -1,5 +1,6 @@
 import type { GitRunStackedActionResult, GitStackedAction, VcsStatusResult } from "@lmcstools/core";
 import { isTemporaryWorktreeBranch } from "@lmcstools/core/git";
+import { getGitActionAvailability } from "@lmcstools/client/state/vcs";
 import {
   DEFAULT_CHANGE_REQUEST_TERMINOLOGY,
   getChangeRequestTerminology,
@@ -95,28 +96,8 @@ export function buildMenuItems(
   if (!gitStatus) return [];
   const terminology = resolveChangeRequestTerminology(gitStatus);
 
-  const hasBranch = gitStatus.refName !== null;
-  const hasChanges = gitStatus.hasWorkingTreeChanges;
-  const hasOpenPr = gitStatus.pr?.state === "open";
-  const isBehind = gitStatus.behindCount > 0;
-  const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
-  const canPushWithoutUpstream = hasPrimaryRemote && !gitStatus.hasUpstream;
-  const canCommit = !isBusy && hasChanges;
-  const canPush =
-    !isBusy &&
-    hasBranch &&
-    !isBehind &&
-    gitStatus.aheadCount > 0 &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
-  const canCreatePr =
-    !isBusy &&
-    hasBranch &&
-    !hasChanges &&
-    !hasOpenPr &&
-    hasDefaultBranchDelta &&
-    !isBehind &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
-  const canOpenPr = !isBusy && hasOpenPr;
+  const { hasBranch, hasOpenPr, canCommit, canPush, canCreatePr, canOpenPr } =
+    getGitActionAvailability(gitStatus, isBusy, hasPrimaryRemote, true);
 
   const commitItem: GitActionMenuItem = {
     id: "commit",
@@ -192,12 +173,9 @@ export function resolveQuickAction(
     };
   }
 
-  const hasBranch = gitStatus.refName !== null;
-  const hasChanges = gitStatus.hasWorkingTreeChanges;
-  const hasOpenPr = gitStatus.pr?.state === "open";
+  const availability = getGitActionAvailability(gitStatus, isBusy, hasPrimaryRemote, true);
+  const { hasBranch, hasChanges, hasOpenPr, isBehind, hasDefaultBranchDelta } = availability;
   const isAhead = gitStatus.aheadCount > 0;
-  const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
-  const isBehind = gitStatus.behindCount > 0;
   const isDiverged = isAhead && isBehind;
   const terminology = resolveChangeRequestTerminology(gitStatus);
 
