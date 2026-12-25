@@ -80,6 +80,15 @@ export const DatabaseExecuteInput = Schema.Struct({
 });
 export type DatabaseExecuteInput = typeof DatabaseExecuteInput.Type;
 
+export const DatabaseSavedQueryInput = Schema.Struct({
+  projectId: TrimmedNonEmptyString,
+  connectionId: TrimmedNonEmptyString,
+  query: Schema.String,
+  page: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  pageSize: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })),
+});
+export type DatabaseSavedQueryInput = typeof DatabaseSavedQueryInput.Type;
+
 export const DatabaseQueryResult = Schema.Struct({
   columns: Schema.Array(TrimmedNonEmptyString),
   rows: Schema.Array(Schema.Array(Schema.Unknown)),

@@ -32,6 +32,8 @@
     "@qoder-ai/qoder-agent-sdk": "^1.0.50",
     "diff": "8.0.3",
     "effect": "catalog:",
+    "mongodb": "^8.0.0",
+    "mysql2": "^3.27.0",
     "node-pty": "^1.1.0",
     "pg": "^8.23.1",
     "stream-chain": "^4.2.5",

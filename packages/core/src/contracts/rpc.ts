@@ -283,13 +283,19 @@ import {
 import { VcsError } from "./vcs.ts";
 import {
   DatabaseConnectInput,
+  DatabaseConnection,
+  DatabaseConnectionIdInput,
   DatabaseExecuteInput,
   DatabaseOperationError,
   DatabaseQueryResult,
+  DatabaseSavedQueryInput,
 } from "./database.ts";
 
 export const WS_METHODS = {
   databaseTestConnection: "database.testConnection",
+  databaseListConnections: "database.listConnections",
+  databaseSaveConnection: "database.saveConnection",
+  databaseRemoveConnection: "database.removeConnection",
   databaseListObjects: "database.listObjects",
   databaseExecute: "database.execute",
   // Project registry methods
@@ -947,12 +953,27 @@ const WsSourceControlPublishRepositoryRpc = Rpc.make(WS_METHODS.sourceControlPub
 });
 
 const WsDatabaseTestConnectionRpc = Rpc.make(WS_METHODS.databaseTestConnection, {
-  payload: DatabaseConnectInput,
+  payload: Schema.Union([DatabaseConnectInput, DatabaseConnectionIdInput]),
   success: Schema.Struct({ serverVersion: Schema.String }),
   error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
 });
-const WsDatabaseListObjectsRpc = Rpc.make(WS_METHODS.databaseListObjects, {
+const WsDatabaseListConnectionsRpc = Rpc.make(WS_METHODS.databaseListConnections, {
+  payload: Schema.Struct({ projectId: TrimmedNonEmptyString }),
+  success: Schema.Array(DatabaseConnection),
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseSaveConnectionRpc = Rpc.make(WS_METHODS.databaseSaveConnection, {
   payload: DatabaseConnectInput,
+  success: DatabaseConnection,
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseRemoveConnectionRpc = Rpc.make(WS_METHODS.databaseRemoveConnection, {
+  payload: Schema.Struct({ projectId: TrimmedNonEmptyString, connectionId: TrimmedNonEmptyString }),
+  success: Schema.Void,
+  error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
+});
+const WsDatabaseListObjectsRpc = Rpc.make(WS_METHODS.databaseListObjects, {
+  payload: Schema.Union([DatabaseConnectInput, DatabaseConnectionIdInput]),
   success: Schema.Array(
     Schema.Struct({
       name: TrimmedNonEmptyString,
@@ -970,7 +991,7 @@ const WsDatabaseListObjectsRpc = Rpc.make(WS_METHODS.databaseListObjects, {
   error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
 });
 const WsDatabaseExecuteRpc = Rpc.make(WS_METHODS.databaseExecute, {
-  payload: DatabaseExecuteInput,
+  payload: Schema.Union([DatabaseExecuteInput, DatabaseSavedQueryInput]),
   success: DatabaseQueryResult,
   error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
 });
@@ -1554,6 +1575,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
   WsDatabaseTestConnectionRpc,
+  WsDatabaseListConnectionsRpc,
+  WsDatabaseSaveConnectionRpc,
+  WsDatabaseRemoveConnectionRpc,
   WsDatabaseListObjectsRpc,
   WsDatabaseExecuteRpc,
   WsProjectCloneStartRpc,

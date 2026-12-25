@@ -187,7 +187,52 @@ import {
   listPostgresObjects,
   testPostgresConnection,
 } from "./database/PostgresDriver.ts";
-import { DatabaseOperationError } from "@lmcstools/core";
+import {
+  executeMysqlQuery,
+  listMysqlObjects,
+  testMysqlConnection,
+} from "./database/MysqlDriver.ts";
+import {
+  executeMongoQuery,
+  listMongoObjects,
+  testMongoConnection,
+} from "./database/MongoDriver.ts";
+import {
+  DatabaseOperationError,
+  type DatabaseConnectInput,
+  type DatabaseConnectionIdInput,
+} from "@lmcstools/core";
+import {
+  getSavedDatabaseConnection,
+  listDatabaseConnections,
+  removeDatabaseConnection,
+  saveDatabaseConnection,
+} from "./database/DatabaseConnectionStore.ts";
+
+const resolveDatabaseInput = (input: DatabaseConnectInput | DatabaseConnectionIdInput) =>
+  "connection" in input
+    ? Effect.succeed(input)
+    : getSavedDatabaseConnection(input.projectId, input.connectionId).pipe(
+        Effect.mapError(
+          () =>
+            new DatabaseOperationError({
+              operation: "connect",
+              detail: "Could not load connection.",
+            }),
+        ),
+        Effect.flatMap(
+          Option.match({
+            onNone: () =>
+              Effect.fail(
+                new DatabaseOperationError({
+                  operation: "connect",
+                  detail: "Connection not found.",
+                }),
+              ),
+            onSome: Effect.succeed,
+          }),
+        ),
+      );
 
 const safeProviderSetupError = (error: ProviderSetupError) =>
   new ProviderSetupError({
@@ -3231,61 +3276,109 @@ const makeWsRpcLayer = (
         [WS_METHODS.databaseTestConnection]: (input) =>
           observeRpcEffect(
             WS_METHODS.databaseTestConnection,
-            input.connection.engine === "postgresql"
-              ? Effect.tryPromise({
-                  try: () => testPostgresConnection(input),
+            resolveDatabaseInput(input).pipe(
+              Effect.flatMap((resolved) =>
+                Effect.tryPromise({
+                  try: () =>
+                    resolved.connection.engine === "postgresql"
+                      ? testPostgresConnection(resolved)
+                      : resolved.connection.engine === "mysql"
+                        ? testMysqlConnection(resolved)
+                        : testMongoConnection(resolved),
                   catch: () =>
                     new DatabaseOperationError({
                       operation: "connect",
                       detail: "The connection could not be established.",
                     }),
-                })
-              : Effect.fail(
+                }),
+              ),
+            ),
+            { "rpc.aggregate": "database" },
+          ),
+        [WS_METHODS.databaseListConnections]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.databaseListConnections,
+            listDatabaseConnections(input.projectId).pipe(
+              Effect.mapError(
+                () =>
                   new DatabaseOperationError({
                     operation: "connect",
-                    detail: "This database engine is not available yet.",
+                    detail: "Could not load database connections.",
                   }),
-                ),
+              ),
+            ),
+            { "rpc.aggregate": "database" },
+          ),
+        [WS_METHODS.databaseSaveConnection]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.databaseSaveConnection,
+            saveDatabaseConnection(input).pipe(
+              Effect.mapError(
+                () =>
+                  new DatabaseOperationError({
+                    operation: "connect",
+                    detail: "Could not save database connection.",
+                  }),
+              ),
+            ),
+            { "rpc.aggregate": "database" },
+          ),
+        [WS_METHODS.databaseRemoveConnection]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.databaseRemoveConnection,
+            removeDatabaseConnection(input.projectId, input.connectionId).pipe(
+              Effect.mapError(
+                () =>
+                  new DatabaseOperationError({
+                    operation: "connect",
+                    detail: "Could not remove database connection.",
+                  }),
+              ),
+            ),
             { "rpc.aggregate": "database" },
           ),
         [WS_METHODS.databaseListObjects]: (input) =>
           observeRpcEffect(
             WS_METHODS.databaseListObjects,
-            input.connection.engine === "postgresql"
-              ? Effect.tryPromise({
-                  try: () => listPostgresObjects(input),
+            resolveDatabaseInput(input).pipe(
+              Effect.flatMap((resolved) =>
+                Effect.tryPromise({
+                  try: () =>
+                    resolved.connection.engine === "postgresql"
+                      ? listPostgresObjects(resolved)
+                      : resolved.connection.engine === "mysql"
+                        ? listMysqlObjects(resolved)
+                        : listMongoObjects(resolved),
                   catch: () =>
                     new DatabaseOperationError({
                       operation: "objects",
                       detail: "Could not load database objects.",
                     }),
-                })
-              : Effect.fail(
-                  new DatabaseOperationError({
-                    operation: "objects",
-                    detail: "This database engine is not available yet.",
-                  }),
-                ),
+                }),
+              ),
+            ),
             { "rpc.aggregate": "database" },
           ),
         [WS_METHODS.databaseExecute]: (input) =>
           observeRpcEffect(
             WS_METHODS.databaseExecute,
-            input.connection.engine === "postgresql"
-              ? Effect.tryPromise({
-                  try: () => executePostgresQuery(input, input.query, input.page, input.pageSize),
+            resolveDatabaseInput(input).pipe(
+              Effect.flatMap((resolved) =>
+                Effect.tryPromise({
+                  try: () =>
+                    resolved.connection.engine === "postgresql"
+                      ? executePostgresQuery(resolved, input.query, input.page, input.pageSize)
+                      : resolved.connection.engine === "mysql"
+                        ? executeMysqlQuery(resolved, input.query, input.page, input.pageSize)
+                        : executeMongoQuery(resolved, input.query, input.page, input.pageSize),
                   catch: () =>
                     new DatabaseOperationError({
                       operation: "query",
                       detail: "Query execution failed.",
                     }),
-                })
-              : Effect.fail(
-                  new DatabaseOperationError({
-                    operation: "query",
-                    detail: "This database engine is not available yet.",
-                  }),
-                ),
+                }),
+              ),
+            ),
             { "rpc.aggregate": "database" },
           ),
         [WS_METHODS.sourceControlLookupRepository]: (input) =>
