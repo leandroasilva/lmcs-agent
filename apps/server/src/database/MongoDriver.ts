@@ -3,15 +3,23 @@ import * as Schema from "effect/Schema";
 import type { DatabaseObject, DatabaseQueryResult } from "@lmcstools/core";
 import type { PostgresRuntimeConfig } from "./PostgresDriver.ts";
 
-async function withMongo<A>(
-  config: PostgresRuntimeConfig,
-  run: (client: MongoClient) => Promise<A>,
-): Promise<A> {
+export function mongoConnectionUri(config: PostgresRuntimeConfig): string {
   const username = config.connection.username;
   const credential = username
     ? `${encodeURIComponent(username)}:${encodeURIComponent(config.password)}@`
     : "";
-  const uri = `mongodb://${credential}${config.connection.host}:${config.connection.port}/?authSource=${encodeURIComponent(config.connection.database)}`;
+  const host =
+    config.connection.host.includes(":") && !config.connection.host.startsWith("[")
+      ? `[${config.connection.host}]`
+      : config.connection.host;
+  return `mongodb://${credential}${host}:${config.connection.port}/?authSource=${encodeURIComponent(config.connection.authDatabase ?? config.connection.database)}`;
+}
+
+async function withMongo<A>(
+  config: PostgresRuntimeConfig,
+  run: (client: MongoClient) => Promise<A>,
+): Promise<A> {
+  const uri = mongoConnectionUri(config);
   const client = new MongoClient(uri, {
     tls: config.connection.tls,
     serverSelectionTimeoutMS: 10_000,

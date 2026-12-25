@@ -22,6 +22,7 @@ export const DatabaseConnection = Schema.Struct({
   host: TrimmedNonEmptyString,
   port: PositiveInt,
   database: TrimmedNonEmptyString,
+  authDatabase: Schema.optional(TrimmedNonEmptyString),
   username: Schema.optional(Schema.String),
   tls: Schema.Boolean,
   readOnly: Schema.Boolean,

@@ -29,6 +29,14 @@ describe("database contracts", () => {
         password: "transient",
       }).password,
     ).toBe("transient");
+
+    expect(
+      Schema.decodeUnknownSync(DatabaseConnection)({
+        ...metadata,
+        engine: "mongodb",
+        authDatabase: "admin",
+      }).authDatabase,
+    ).toBe("admin");
   });
 
   it("bounds query pages and validates result metadata", () => {

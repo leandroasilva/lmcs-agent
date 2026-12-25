@@ -146,6 +146,10 @@ function mapSessionRpcError(
         detail: `${error.message}${isSocketErrorReason(error.reason) ? networkHint : ""}`,
       });
   }
+  return new ConnectionTransientErrorClass({
+    reason: "remote-unavailable",
+    detail: "Could not load the environment configuration.",
+  });
 }
 
 /** @public Service construction is part of the canonical Effect module API. */

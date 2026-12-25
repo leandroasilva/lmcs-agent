@@ -1,5 +1,12 @@
-import { useEffect, useState } from "react";
-import type { DatabaseConnection, DatabaseQueryResult, EnvironmentId } from "@lmcstools/core";
+import { useEffect, useRef, useState } from "react";
+import type {
+  DatabaseConnection,
+  DatabaseObject,
+  DatabaseQueryResult,
+  EnvironmentId,
+  ScopedThreadRef,
+} from "@lmcstools/core";
+import { useComposerDraftStore, useComposerThreadDraft } from "~/composerDraftStore";
 import {
   databaseExecute,
   databaseListConnections,
@@ -9,36 +16,62 @@ import {
   databaseTestConnection,
 } from "~/state/database";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { databaseColumnsQuery, databasePreviewQuery } from "./databaseQueries";
 
 export function DatabasePanel({
   projectId,
   environmentId,
+  threadRef,
 }: {
   projectId: string;
   environmentId: EnvironmentId;
+  threadRef: ScopedThreadRef;
 }) {
+  const draft = useComposerThreadDraft(threadRef);
   const [connections, setConnections] = useState<DatabaseConnection[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState("");
-  const [objects, setObjects] = useState<string[]>([]);
+  const [objects, setObjects] = useState<DatabaseObject[]>([]);
   const [query, setQuery] = useState("");
   const [queryResult, setQueryResult] = useState<DatabaseQueryResult | null>(null);
   const [page, setPage] = useState(0);
+  const [queryPending, setQueryPending] = useState(false);
+  const queryRequestId = useRef(0);
   const testConnection = useAtomCommand(databaseTestConnection, { reportFailure: false });
   const listObjects = useAtomCommand(databaseListObjects, { reportFailure: false });
   const loadConnections = useAtomCommand(databaseListConnections, { reportFailure: false });
   const saveConnection = useAtomCommand(databaseSaveConnection, { reportFailure: false });
   const removeConnection = useAtomCommand(databaseRemoveConnection, { reportFailure: false });
   const executeQuery = useAtomCommand(databaseExecute, { reportFailure: false });
+  const selectedConnection = connections.find((item) => item.id === selectedId);
+  const editingConnection = connections.find((item) => item.id === editingId);
+  const addToChat = (context: string) => {
+    const store = useComposerDraftStore.getState();
+    const prompt = store.getComposerDraft(threadRef)?.prompt ?? draft.prompt;
+    store.setPrompt(threadRef, [prompt, context].filter(Boolean).join("\n\n"));
+    setStatus("Context added to chat draft");
+  };
 
-  const runQuery = async (nextPage: number) => {
-    if (!selectedId || !query.trim()) return;
+  const runQuery = async (nextPage: number, queryText = query) => {
+    if (!selectedConnection || !queryText.trim()) return;
+    const requestId = ++queryRequestId.current;
+    setQueryPending(true);
     setStatus("Running query…");
+    setQueryResult(null);
     const result = await executeQuery({
       environmentId,
-      input: { projectId, connectionId: selectedId, query, page: nextPage, pageSize: 100 },
+      input: {
+        projectId,
+        connectionId: selectedConnection.id,
+        query: queryText,
+        page: nextPage,
+        pageSize: 100,
+      },
     });
+    if (requestId !== queryRequestId.current) return;
+    setQueryPending(false);
     if (result._tag === "Success") {
       setQueryResult(result.value);
       setPage(nextPage);
@@ -50,36 +83,67 @@ export function DatabasePanel({
   const [host, setHost] = useState("localhost");
   const [port, setPort] = useState(5432);
   const [database, setDatabase] = useState("");
+  const [authDatabase, setAuthDatabase] = useState("");
   const [username, setUsername] = useState("");
+  const [tls, setTls] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const resetForm = () => {
+    setEditingId(null);
+    setName("");
+    setEngine("postgresql");
+    setHost("localhost");
+    setPort(5432);
+    setDatabase("");
+    setAuthDatabase("");
+    setUsername("");
+    setPassword("");
+    setTls(false);
+  };
 
   useEffect(() => {
+    let active = true;
     void loadConnections({ environmentId, input: { projectId } }).then((result) => {
+      if (!active) return;
       if (result._tag === "Success") setConnections([...result.value]);
       else setStatus("Could not load connections");
     });
+    return () => {
+      active = false;
+    };
   }, [environmentId, loadConnections, projectId]);
 
   const save = async () => {
     if (!name.trim() || !host.trim() || !database.trim()) return;
     const connection: DatabaseConnection = {
-      id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
-        value.toString(16).padStart(2, "0"),
-      ).join(""),
+      id:
+        editingId ??
+        Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
+          value.toString(16).padStart(2, "0"),
+        ).join(""),
       projectId,
       name: name.trim(),
       engine,
       host: host.trim(),
       port,
       database: database.trim(),
+      ...(engine === "mongodb" && authDatabase.trim() ? { authDatabase: authDatabase.trim() } : {}),
       username: username.trim(),
-      tls: false,
-      readOnly: true,
+      tls,
+      readOnly: editingConnection?.readOnly ?? true,
     };
     const result = await saveConnection({ environmentId, input: { connection, password } });
     if (result._tag === "Success") {
-      setConnections((current) => [...current, connection]);
-      setName("");
-      setPassword("");
+      setConnections((current) => [
+        ...current.filter((item) => item.id !== connection.id),
+        connection,
+      ]);
+      setSelectedId(connection.id);
+      queryRequestId.current += 1;
+      setQueryPending(false);
+      setObjects([]);
+      setQueryResult(null);
+      setQuery("");
+      resetForm();
       setStatus("Connection saved");
     } else setStatus("Could not save connection");
   };
@@ -96,7 +160,12 @@ export function DatabasePanel({
               className="font-medium underline"
               onClick={() => {
                 setSelectedId(connection.id);
+                queryRequestId.current += 1;
+                setQueryPending(false);
                 setObjects([]);
+                setQueryResult(null);
+                setPage(0);
+                setQuery("");
                 setStatus("");
               }}
             >
@@ -107,6 +176,25 @@ export function DatabasePanel({
             </div>
             <button
               type="button"
+              className="mt-2 mr-3 text-xs underline"
+              onClick={() => {
+                setEditingId(connection.id);
+                setName(connection.name);
+                setEngine(connection.engine);
+                setHost(connection.host);
+                setPort(connection.port);
+                setDatabase(connection.database);
+                setAuthDatabase(connection.authDatabase ?? "");
+                setUsername(connection.username ?? "");
+                setPassword("");
+                setTls(connection.tls);
+                formRef.current?.scrollIntoView({ block: "start" });
+              }}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
               className="mt-2 text-xs underline"
               onClick={async () => {
                 const result = await removeConnection({
@@ -115,7 +203,14 @@ export function DatabasePanel({
                 });
                 if (result._tag === "Success") {
                   setConnections((current) => current.filter((item) => item.id !== connection.id));
-                  if (selectedId === connection.id) setSelectedId(null);
+                  if (selectedId === connection.id) {
+                    setSelectedId(null);
+                    queryRequestId.current += 1;
+                    setQueryPending(false);
+                    setObjects([]);
+                    setQueryResult(null);
+                  }
+                  if (editingId === connection.id) resetForm();
                   setStatus("Connection removed");
                 } else setStatus("Could not remove connection");
               }}
@@ -125,19 +220,17 @@ export function DatabasePanel({
           </li>
         ))}
       </ul>
-      {connections.find((item) => item.id === selectedId) ? (
+      {selectedConnection ? (
         <div className="mt-4 space-y-2 rounded-md border p-3">
           <div className="flex gap-2">
             <button
               type="button"
               className="rounded border px-3 py-2 text-sm"
               onClick={async () => {
-                const connection = connections.find((item) => item.id === selectedId);
-                if (!connection) return;
                 setStatus("Connecting…");
                 const result = await testConnection({
                   environmentId,
-                  input: { projectId, connectionId: connection.id },
+                  input: { projectId, connectionId: selectedConnection.id },
                 });
                 setStatus(
                   result._tag === "Success"
@@ -152,15 +245,13 @@ export function DatabasePanel({
               type="button"
               className="rounded border px-3 py-2 text-sm"
               onClick={async () => {
-                const connection = connections.find((item) => item.id === selectedId);
-                if (!connection) return;
                 setStatus("Loading objects…");
                 const result = await listObjects({
                   environmentId,
-                  input: { projectId, connectionId: connection.id },
+                  input: { projectId, connectionId: selectedConnection.id },
                 });
                 if (result._tag === "Success") {
-                  setObjects(result.value.map((item) => `${item.schema ?? "public"}.${item.name}`));
+                  setObjects([...result.value]);
                   setStatus(`${result.value.length} objects`);
                 } else setStatus("Could not load objects");
               }}
@@ -171,21 +262,66 @@ export function DatabasePanel({
           <p role="status" className="text-sm">
             {status}
           </p>
-          <ul className="text-sm">
+          <ul className="space-y-2 text-sm">
             {objects.map((object) => (
-              <li key={object}>{object}</li>
+              <li
+                key={`${object.schema ?? ""}.${object.name}`}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() =>
+                    addToChat(
+                      `In the ${selectedConnection.engine} database ${selectedConnection.database}, inspect the ${object.kind} ${object.schema ? `${object.schema}.` : ""}${object.name}.`,
+                    )
+                  }
+                >
+                  {object.schema ? `${object.schema}.` : ""}
+                  {object.name} · {object.kind} · Add to chat
+                </button>
+                <button
+                  type="button"
+                  className="text-xs underline"
+                  onClick={() => {
+                    const nextQuery = databasePreviewQuery(selectedConnection, object);
+                    setQuery(nextQuery);
+                    void runQuery(0, nextQuery);
+                  }}
+                >
+                  Preview rows
+                </button>
+                {selectedConnection.engine !== "mongodb" ? (
+                  <button
+                    type="button"
+                    className="text-xs underline"
+                    onClick={() => {
+                      const nextQuery = databaseColumnsQuery(selectedConnection, object);
+                      if (!nextQuery) return;
+                      setQuery(nextQuery);
+                      void runQuery(0, nextQuery);
+                    }}
+                  >
+                    Columns
+                  </button>
+                ) : null}
+              </li>
             ))}
           </ul>
           <label className="block text-sm">
-            {connections.find((item) => item.id === selectedId)?.engine === "mongodb"
-              ? "Mongo query (JSON)"
-              : "SQL query"}
+            {selectedConnection.engine === "mongodb" ? "Mongo query (JSON)" : "SQL query"}
             <textarea
               className="mt-1 min-h-24 w-full rounded border bg-background p-2 font-mono"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                queryRequestId.current += 1;
+                setQueryPending(false);
+                setQuery(event.target.value);
+                setQueryResult(null);
+                setPage(0);
+              }}
               placeholder={
-                connections.find((item) => item.id === selectedId)?.engine === "mongodb"
+                selectedConnection.engine === "mongodb"
                   ? '{"collection":"users","filter":{}}'
                   : "SELECT * FROM table_name"
               }
@@ -194,12 +330,28 @@ export function DatabasePanel({
           <button
             type="button"
             className="rounded border px-3 py-2 text-sm"
+            disabled={!query.trim() || queryPending}
             onClick={() => void runQuery(0)}
           >
-            Run query
+            Run read query
           </button>
+          <p className="text-xs text-muted-foreground">
+            Queries return up to 100 rows per page. Changes to data and schema are not supported
+            here.
+          </p>
           {queryResult ? (
             <div className="overflow-auto">
+              <button
+                type="button"
+                className="mb-2 text-xs underline"
+                onClick={() =>
+                  addToChat(
+                    `In the ${selectedConnection.engine} database ${selectedConnection.database}, explain or improve this read query:\n${query}\nColumns: ${queryResult.columns.join(", ")}\nRows on this page: ${queryResult.rowCount}.`,
+                  )
+                }
+              >
+                Ask chat about query
+              </button>
               <table className="min-w-full text-left text-xs">
                 <thead>
                   <tr>
@@ -215,7 +367,11 @@ export function DatabasePanel({
                     <tr key={`${page}-${index}`}>
                       {row.map((value, column) => (
                         <td key={column} className="border p-2">
-                          {String(value ?? "NULL")}
+                          {value == null
+                            ? "NULL"
+                            : typeof value === "object"
+                              ? JSON.stringify(value)
+                              : String(value)}
                         </td>
                       ))}
                     </tr>
@@ -223,12 +379,16 @@ export function DatabasePanel({
                 </tbody>
               </table>
               <div className="mt-2 flex gap-2">
-                <button type="button" disabled={page === 0} onClick={() => void runQuery(page - 1)}>
+                <button
+                  type="button"
+                  disabled={page === 0 || queryPending}
+                  onClick={() => void runQuery(page - 1)}
+                >
                   Previous
                 </button>
                 <button
                   type="button"
-                  disabled={!queryResult.hasMore}
+                  disabled={!queryResult.hasMore || queryPending}
                   onClick={() => void runQuery(page + 1)}
                 >
                   Next
@@ -239,13 +399,16 @@ export function DatabasePanel({
         </div>
       ) : null}
       <form
+        ref={formRef}
         className="mt-6 space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
           save();
         }}
       >
-        <h3 className="font-medium">Add database connection</h3>
+        <h3 className="font-medium">
+          {editingConnection ? `Edit ${editingConnection.name}` : "Add database connection"}
+        </h3>
         <label className="block text-sm">
           Engine
           <select
@@ -301,6 +464,17 @@ export function DatabasePanel({
             required
           />
         </label>
+        {engine === "mongodb" ? (
+          <label className="block text-sm">
+            Authentication database (defaults to the database above)
+            <input
+              className="mt-1 w-full rounded border bg-background p-2"
+              value={authDatabase}
+              onChange={(event) => setAuthDatabase(event.target.value)}
+              placeholder="admin"
+            />
+          </label>
+        ) : null}
         <label className="block text-sm">
           User
           <input
@@ -310,7 +484,9 @@ export function DatabasePanel({
           />
         </label>
         <label className="block text-sm">
-          Password
+          {editingConnection
+            ? "New password (leave blank to keep the current password)"
+            : "Password"}
           <input
             className="mt-1 w-full rounded border bg-background p-2"
             type="password"
@@ -318,9 +494,18 @@ export function DatabasePanel({
             onChange={(event) => setPassword(event.target.value)}
           />
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={tls} onChange={(event) => setTls(event.target.checked)} />
+          Use TLS
+        </label>
         <button type="submit" className="rounded border px-3 py-2 text-sm">
-          Add connection
+          {editingConnection ? "Save changes" : "Add connection"}
         </button>
+        {editingConnection ? (
+          <button type="button" className="ml-2 text-sm underline" onClick={resetForm}>
+            Cancel edit
+          </button>
+        ) : null}
       </form>
     </section>
   );

@@ -3,16 +3,20 @@ import type { RowDataPacket } from "mysql2";
 import type { DatabaseObject, DatabaseQueryResult } from "@lmcstools/core";
 import type { PostgresRuntimeConfig } from "./PostgresDriver.ts";
 
+export const mysqlConnectionOptions = (config: PostgresRuntimeConfig) => ({
+  host: config.connection.host,
+  port: config.connection.port,
+  database: config.connection.database,
+  ...(config.connection.username ? { user: config.connection.username } : {}),
+  password: config.password,
+  ...(config.connection.tls ? { ssl: { rejectUnauthorized: true } } : {}),
+  allowPublicKeyRetrieval:
+    !config.connection.tls && ["localhost", "127.0.0.1", "::1"].includes(config.connection.host),
+  connectTimeout: 10_000,
+});
+
 const connect = (config: PostgresRuntimeConfig) =>
-  mysql.createConnection({
-    host: config.connection.host,
-    port: config.connection.port,
-    database: config.connection.database,
-    ...(config.connection.username ? { user: config.connection.username } : {}),
-    password: config.password,
-    ...(config.connection.tls ? { ssl: { rejectUnauthorized: true } } : {}),
-    connectTimeout: 10_000,
-  });
+  mysql.createConnection(mysqlConnectionOptions(config));
 
 async function withMysql<A>(
   config: PostgresRuntimeConfig,

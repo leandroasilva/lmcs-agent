@@ -9917,7 +9917,12 @@ export default function ChatView(props: ChatViewProps) {
         threadId={activeThreadRef?.threadId ?? null}
       />
     ) : renderedRightPanelSurface?.kind === "database" && activeProject ? (
-      <DatabasePanel projectId={activeProject.id} environmentId={activeThread.environmentId} />
+      <DatabasePanel
+        key={`${activeThread.environmentId}:${activeProject.id}`}
+        projectId={activeProject.id}
+        environmentId={activeThread.environmentId}
+        threadRef={activeThreadRef}
+      />
     ) : renderedRightPanelSurface?.kind === "device" ? (
       <Suspense fallback={null}>
         <DevicePanel
