@@ -8,7 +8,7 @@ const connect = (config: PostgresRuntimeConfig) =>
     host: config.connection.host,
     port: config.connection.port,
     database: config.connection.database,
-    user: config.connection.username,
+    ...(config.connection.username ? { user: config.connection.username } : {}),
     password: config.password,
     ...(config.connection.tls ? { ssl: { rejectUnauthorized: true } } : {}),
     connectTimeout: 10_000,

@@ -54,7 +54,7 @@ export const executeMongoQuery = (
 ): Promise<DatabaseQueryResult> =>
   withMongo(config, async (client) => {
     const startedAt = process.hrtime.bigint();
-    const parsed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(query);
+    const parsed = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(query);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
       throw new Error("Invalid Mongo query");
     const input = parsed as Record<string, unknown>;
