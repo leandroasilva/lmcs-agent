@@ -182,7 +182,11 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as RelayClient from "@lmcstools/core/relayClient";
-import { listPostgresObjects, testPostgresConnection } from "./database/PostgresDriver.ts";
+import {
+  executePostgresQuery,
+  listPostgresObjects,
+  testPostgresConnection,
+} from "./database/PostgresDriver.ts";
 import { DatabaseOperationError } from "@lmcstools/core";
 
 const safeProviderSetupError = (error: ProviderSetupError) =>
@@ -3259,6 +3263,26 @@ const makeWsRpcLayer = (
               : Effect.fail(
                   new DatabaseOperationError({
                     operation: "objects",
+                    detail: "This database engine is not available yet.",
+                  }),
+                ),
+            { "rpc.aggregate": "database" },
+          ),
+        [WS_METHODS.databaseExecute]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.databaseExecute,
+            input.connection.engine === "postgresql"
+              ? Effect.tryPromise({
+                  try: () => executePostgresQuery(input, input.query, input.page, input.pageSize),
+                  catch: () =>
+                    new DatabaseOperationError({
+                      operation: "query",
+                      detail: "Query execution failed.",
+                    }),
+                })
+              : Effect.fail(
+                  new DatabaseOperationError({
+                    operation: "query",
                     detail: "This database engine is not available yet.",
                   }),
                 ),
