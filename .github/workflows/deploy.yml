@@ -555,6 +555,27 @@ jobs:
 
           echo "::notice::Created release $TAG with artifacts"
 
+      - name: Upload artifacts to existing release
+        if: steps.check_release.outputs.exists == 'true' && (steps.check_macos.outputs.available == 'true' || steps.check_linux.outputs.available == 'true' || steps.check_linux_arm64.outputs.available == 'true' || steps.check_windows.outputs.available == 'true')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          shopt -s nullglob
+          artifacts=(artifacts/*)
+          if (( ${#artifacts[@]} == 0 )); then
+            echo "::error::Build jobs succeeded but produced no release artifacts"
+            exit 1
+          fi
+
+          echo "=== Uploading artifacts to existing release $TAG ==="
+          ls -lh "${artifacts[@]}"
+          gh release upload "$TAG" "${artifacts[@]}" --clobber
+          echo "::notice::Uploaded build artifacts to existing release $TAG"
+
       - name: Create release without artifacts
         if: steps.check_release.outputs.exists == 'false' && steps.check_macos.outputs.available != 'true' && steps.check_linux.outputs.available != 'true' && steps.check_linux_arm64.outputs.available != 'true' && steps.check_windows.outputs.available != 'true'
         shell: bash
