@@ -284,14 +284,18 @@ export function DatabasePanel({
                   type="button"
                   className="text-xs underline"
                   onClick={() => {
-                    const nextQuery = databasePreviewQuery(selectedConnection, object);
+                    const nextQuery =
+                      selectedConnection.engine === "redis"
+                        ? JSON.stringify({ key: object.name, type: "string" })
+                        : databasePreviewQuery(selectedConnection, object);
                     setQuery(nextQuery);
                     void runQuery(0, nextQuery);
                   }}
                 >
                   Preview rows
                 </button>
-                {selectedConnection.engine !== "mongodb" ? (
+                {selectedConnection.engine !== "mongodb" &&
+                selectedConnection.engine !== "redis" ? (
                   <button
                     type="button"
                     className="text-xs underline"
@@ -309,7 +313,11 @@ export function DatabasePanel({
             ))}
           </ul>
           <label className="block text-sm">
-            {selectedConnection.engine === "mongodb" ? "Mongo query (JSON)" : "SQL query"}
+            {selectedConnection.engine === "mongodb"
+              ? "Mongo query (JSON)"
+              : selectedConnection.engine === "redis"
+                ? "Redis read query (JSON)"
+                : "SQL query"}
             <textarea
               className="mt-1 min-h-24 w-full rounded border bg-background p-2 font-mono"
               value={query}
@@ -323,7 +331,9 @@ export function DatabasePanel({
               placeholder={
                 selectedConnection.engine === "mongodb"
                   ? '{"collection":"users","filter":{}}'
-                  : "SELECT * FROM table_name"
+                  : selectedConnection.engine === "redis"
+                    ? '{"key":"session:123","type":"hash"}'
+                    : "SELECT * FROM table_name"
               }
             />
           </label>
@@ -417,12 +427,21 @@ export function DatabasePanel({
             onChange={(event) => {
               const next = event.target.value as DatabaseConnection["engine"];
               setEngine(next);
-              setPort(next === "postgresql" ? 5432 : next === "mysql" ? 3306 : 27017);
+              setPort(
+                next === "postgresql"
+                  ? 5432
+                  : next === "mysql"
+                    ? 3306
+                    : next === "mongodb"
+                      ? 27017
+                      : 6379,
+              );
             }}
           >
             <option value="postgresql">PostgreSQL</option>
             <option value="mysql">MySQL</option>
             <option value="mongodb">MongoDB</option>
+            <option value="redis">Redis</option>
           </select>
         </label>
         <label className="block text-sm">

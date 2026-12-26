@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-export const DatabaseEngine = Schema.Literals(["postgresql", "mysql", "mongodb"]);
+export const DatabaseEngine = Schema.Literals(["postgresql", "mysql", "mongodb", "redis"]);
 export type DatabaseEngine = typeof DatabaseEngine.Type;
 
 export class DatabaseOperationError extends Schema.TaggedError<DatabaseOperationError>()(
@@ -49,6 +49,7 @@ export const DatabaseObjectKind = Schema.Literals([
   "view",
   "collection",
   "index",
+  "key",
 ]);
 export const DatabaseObject = Schema.Struct({
   name: TrimmedNonEmptyString,

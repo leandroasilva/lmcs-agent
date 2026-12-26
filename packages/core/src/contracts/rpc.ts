@@ -977,12 +977,20 @@ const WsDatabaseListObjectsRpc = Rpc.make(WS_METHODS.databaseListObjects, {
   success: Schema.Array(
     Schema.Struct({
       name: TrimmedNonEmptyString,
-      kind: Schema.Literals(["database", "schema", "table", "view", "collection", "index"]),
+      kind: Schema.Literals(["database", "schema", "table", "view", "collection", "index", "key"]),
       schema: Schema.optional(Schema.String),
       children: Schema.Array(
         Schema.Struct({
           name: TrimmedNonEmptyString,
-          kind: Schema.Literals(["database", "schema", "table", "view", "collection", "index"]),
+          kind: Schema.Literals([
+            "database",
+            "schema",
+            "table",
+            "view",
+            "collection",
+            "index",
+            "key",
+          ]),
           schema: Schema.optional(Schema.String),
         }),
       ),
