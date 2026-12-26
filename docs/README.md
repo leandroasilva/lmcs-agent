@@ -10,7 +10,6 @@
 - [Terminal history](./user/terminal.md)
 - [Project databases](./user/database.md)
 - [Source control](./user/source-control.md)
-- [Agents and workflows](./user/agents.md)
 - [Project settings](./user/project-settings.md)
 - [Appearance and themes](./user/appearance.md)
 - [Keyboard shortcuts](./user/keybindings.md)

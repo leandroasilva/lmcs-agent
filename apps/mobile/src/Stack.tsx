@@ -51,6 +51,7 @@ import { GitCommitSheet } from "./features/threads/git/GitCommitSheet";
 import { GitConfirmSheet } from "./features/threads/git/GitConfirmSheet";
 import { GitOverviewSheet } from "./features/threads/git/GitOverviewSheet";
 import { ThreadRouteScreen } from "./features/threads/ThreadRouteScreen";
+import { QueueRouteScreen } from "./features/queue/QueueRouteScreen";
 import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import { HomeRouteScreen } from "./features/home/HomeRouteScreen";
@@ -76,7 +77,6 @@ import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsCl
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
-import { SettingsAgentsRouteScreen } from "./features/settings/SettingsAgentsRouteScreen";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import {
   SettingsEnvironmentAgentBehaviorRouteScreen,
@@ -225,11 +225,6 @@ const SettingsContentStack = createNativeStackNavigator({
       options: {
         title: translateDynamic("nav.agentBehavior", "Agent behavior"),
       },
-    }),
-    SettingsAgents: createNativeStackScreen({
-      screen: SettingsAgentsRouteScreen,
-      linking: "agents",
-      options: { title: translateDynamic("settings.index.agents", "Agents") },
     }),
     SettingsEnvironmentMaintenance: createNativeStackScreen({
       screen: SettingsEnvironmentMaintenanceRouteScreen,
@@ -574,8 +569,7 @@ function RootStackLayout(props: {
   const mobileWorkspaceRoute =
     workspaceLocation.routeName === "Home" ||
     workspaceLocation.routeName === "Thread" ||
-    workspaceLocation.routeName === "ThreadFiles" ||
-    workspaceLocation.routeName === "Agents";
+    workspaceLocation.routeName === "ThreadFiles";
   const activeThreadMatch = workspaceLocation.pathname.match(/^\/threads\/([^/]+)\/([^/]+)/);
   const activeThread = activeThreadMatch
     ? { environmentId: activeThreadMatch[1]!, threadId: activeThreadMatch[2]! }
@@ -593,13 +587,7 @@ function RootStackLayout(props: {
             footer={
               Platform.OS !== "web" && mobileWorkspaceRoute ? (
                 <MobileTabBar
-                  active={
-                    workspaceLocation.routeName === "ThreadFiles"
-                      ? "files"
-                      : workspaceLocation.routeName === "Agents"
-                        ? "agents"
-                        : "chats"
-                  }
+                  active={workspaceLocation.routeName === "ThreadFiles" ? "files" : "chats"}
                   thread={activeThread}
                 />
               ) : null
@@ -673,14 +661,6 @@ const RootStackConfig = createNativeStackNavigator({
         ...getCompactBrandHeaderOptions(),
       },
     }),
-    Agents: createNativeStackScreen({
-      screen: SettingsAgentsRouteScreen,
-      linking: "agents",
-      layout: ({ children }) => (
-        <SettingsEnvironmentFilterProvider>{children}</SettingsEnvironmentFilterProvider>
-      ),
-      options: { headerShown: false },
-    }),
     Thread: createNativeStackScreen({
       screen: ThreadRouteScreen,
       linking: THREAD_LINKING_PREFIX,
@@ -689,6 +669,11 @@ const RootStackConfig = createNativeStackNavigator({
     ThreadTerminal: createNativeStackScreen({
       screen: ThreadTerminalRouteScreen,
       linking: `${THREAD_LINKING_PREFIX}/terminal`,
+      options: SOLID_HEADER_OPTIONS,
+    }),
+    ThreadQueue: createNativeStackScreen({
+      screen: QueueRouteScreen,
+      linking: `${THREAD_LINKING_PREFIX}/queue`,
       options: SOLID_HEADER_OPTIONS,
     }),
     ThreadDevicePreview: createNativeStackScreen({

@@ -33,6 +33,17 @@ describe("queue contracts", () => {
         tls: false,
       }),
     ).toThrow();
+    expect(() =>
+      Schema.decodeUnknownSync(QueueConnection)({
+        id: "rabbit",
+        projectId: "project-a",
+        name: "Rabbit",
+        broker: "rabbitmq",
+        host: "localhost",
+        port: 65536,
+        tls: false,
+      }),
+    ).toThrow();
     expect(
       Schema.decodeUnknownSync(QueueResource)({
         name: "jobs",

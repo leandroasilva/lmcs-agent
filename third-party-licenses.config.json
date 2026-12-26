@@ -475,6 +475,22 @@
       }
     },
     {
+      "name": "kafkajs",
+      "sourceUrl": "https://github.com/tulios/kafkajs",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2018 Túlio Ornelas"]
+      }
+    },
+    {
+      "name": "amqplib",
+      "sourceUrl": "https://github.com/amqp-node/amqplib",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2013, 2014 Michael Bridgen"]
+      }
+    },
+    {
       "name": "assert-plus",
       "generatedNotice": {
         "licenseId": "MIT",

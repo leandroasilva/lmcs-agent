@@ -18,11 +18,27 @@ export function useThreadHeaderOptions(props: {
   readonly usesNativeHeaderGlass: boolean;
   readonly gitControls: Parameters<typeof ThreadGitControls>[0];
   readonly onReturnToThread?: () => void;
+  readonly onOpenQueue?: () => void;
 }) {
   const navigation = useNavigation();
   const { layout, panes, togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
   const threadCenterHeaderItems = useThreadGitCenterHeaderItems(props.gitControls);
   const compactRightHeaderItems = useThreadGitRightHeaderItems(props.gitControls);
+  const queueHeaderItem = useMemo(
+    () =>
+      props.onOpenQueue
+        ? [
+            withNativeGlassHeaderItem({
+              accessibilityLabel: "Open Queue monitor",
+              icon: { name: "list.bullet", type: "sfSymbol" as const },
+              identifier: "thread-queue-monitor",
+              onPress: props.onOpenQueue,
+              type: "button" as const,
+            }),
+          ]
+        : [],
+    [props.onOpenQueue],
+  );
   const splitLeftHeaderItems = useMemo<NativeHeaderItems>(
     () => [
       {
@@ -104,7 +120,9 @@ export function useThreadHeaderOptions(props: {
     // the git controls on the RIGHT (no center items — center space is
     // reserved for future breadcrumbs/status).
     unstable_headerRightItems: () =>
-      layout.usesSplitView ? threadCenterHeaderItems : compactRightHeaderItems,
+      layout.usesSplitView
+        ? [...threadCenterHeaderItems, ...queueHeaderItem]
+        : [...compactRightHeaderItems, ...queueHeaderItem],
     unstable_headerSubtitle: props.usesNativeHeaderGlass ? props.subtitle : undefined,
     contentStyle: undefined,
   };

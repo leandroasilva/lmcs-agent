@@ -1,4 +1,5 @@
 import { Kafka } from "kafkajs";
+import * as amqplib from "amqplib";
 import * as Effect from "effect/Effect";
 import {
   FetchHttpClient,
@@ -43,6 +44,34 @@ const httpJson = (url: string, username: string, password: string) =>
     }).pipe(Effect.provide(FetchHttpClient.layer)),
   );
 
+export const queuePartitionLag = (committedOffset: string, highWatermark: string): number =>
+  Math.max(0, Number(highWatermark) - Number(committedOffset));
+
+export const rabbitAmqpUrl = (input: QueueConnectInput): string => {
+  const protocol = input.connection.tls ? "amqps" : "amqp";
+  const credentials = `${encodeURIComponent(input.connection.username ?? "guest")}:${encodeURIComponent(input.password)}`;
+  const virtualHost = encodeURIComponent(input.connection.virtualHost ?? "/");
+  return `${protocol}://${credentials}@${input.connection.host}:${input.connection.port}/${virtualHost}`;
+};
+
+export const rabbitQueueResource = (queue: {
+  name: string;
+  messages?: number;
+  messages_ready?: number;
+  messages_unacknowledged?: number;
+  consumers?: number;
+  message_stats?: { publish_details?: { rate?: number }; deliver_get_details?: { rate?: number } };
+}): QueueResource => ({
+  name: queue.name,
+  kind: "queue",
+  messageCount: queue.messages ?? 0,
+  readyCount: queue.messages_ready ?? 0,
+  unackedCount: queue.messages_unacknowledged ?? 0,
+  consumers: queue.consumers ?? 0,
+  publishRate: queue.message_stats?.publish_details?.rate ?? 0,
+  deliverRate: queue.message_stats?.deliver_get_details?.rate ?? 0,
+});
+
 export async function testQueueConnection(input: QueueConnectInput) {
   if (input.connection.broker === "kafka") {
     const sasl = saslConfig(input);
@@ -62,9 +91,14 @@ export async function testQueueConnection(input: QueueConnectInput) {
       await admin.disconnect().catch(() => undefined);
     }
   }
+  const amqp = await amqplib.connect(rabbitAmqpUrl(input), {
+    timeout: 8000,
+    ...(input.connection.tls ? { rejectUnauthorized: true } : {}),
+  });
+  await amqp.close();
   const base =
     input.connection.managementUrl ??
-    `http${input.connection.tls ? "s" : ""}://${input.connection.host}:15672`;
+    `http${input.connection.tls ? "s" : ""}://${input.connection.host}:${input.connection.tls ? 15671 : 15672}`;
   const overview = (await httpJson(
     `${base.replace(/\/$/, "")}/api/overview`,
     input.connection.username ?? "guest",
@@ -91,20 +125,30 @@ export async function listQueueResources(
       const topics = await admin.fetchTopicMetadata();
       const groups = await admin.listGroups();
       const resources: QueueResource[] = [];
-      for (const topic of topics.topics) {
+      const listedTopics = topics.topics.slice(0, 250);
+      const listedGroups = groups.groups.slice(0, 100);
+      const highWatermarksByTopic = new Map<
+        string,
+        Awaited<ReturnType<typeof admin.fetchTopicOffsets>>
+      >();
+      for (const topic of listedTopics) {
+        highWatermarksByTopic.set(
+          topic.name,
+          await admin.fetchTopicOffsets(topic.name).catch(() => []),
+        );
         resources.push({ name: topic.name, kind: "topic" });
-        for (const partition of topic.partitions)
+        for (const partition of topic.partitions.slice(0, 500))
           resources.push({
             name: String(partition.partitionId),
             kind: "partition",
             parent: topic.name,
           });
       }
-      for (const group of groups.groups) {
+      for (const group of listedGroups) {
         resources.push({ name: group.groupId, kind: "consumer-group" });
         const offsets = await admin.fetchOffsets({ groupId: group.groupId }).catch(() => []);
         for (const topic of offsets) {
-          const highWatermarks = await admin.fetchTopicOffsets(topic.topic).catch(() => []);
+          const highWatermarks = highWatermarksByTopic.get(topic.topic) ?? [];
           for (const partition of topic.partitions) {
             const high = highWatermarks.find(
               (candidate) => candidate.partition === partition.partition,
@@ -113,7 +157,7 @@ export async function listQueueResources(
               name: `${topic.topic}[${partition.partition}]`,
               kind: "partition",
               parent: group.groupId,
-              lag: Math.max(0, Number(high ?? partition.offset) - Number(partition.offset)),
+              lag: queuePartitionLag(partition.offset, high ?? partition.offset),
             });
           }
         }
@@ -125,7 +169,7 @@ export async function listQueueResources(
   }
   const base =
     input.connection.managementUrl ??
-    `http${input.connection.tls ? "s" : ""}://${input.connection.host}:15672`;
+    `http${input.connection.tls ? "s" : ""}://${input.connection.host}:${input.connection.tls ? 15671 : 15672}`;
   const vhost = encodeURIComponent(input.connection.virtualHost ?? "/");
   const queues = (await httpJson(
     `${base.replace(/\/$/, "")}/api/queues/${vhost}`,
@@ -158,16 +202,7 @@ export async function listQueueResources(
     routing_key: string;
   }>;
   return [
-    ...queues.slice(0, 500).map((queue) => ({
-      name: queue.name,
-      kind: "queue" as const,
-      messageCount: queue.messages ?? 0,
-      readyCount: queue.messages_ready ?? 0,
-      unackedCount: queue.messages_unacknowledged ?? 0,
-      consumers: queue.consumers ?? 0,
-      publishRate: queue.message_stats?.publish_details?.rate ?? 0,
-      deliverRate: queue.message_stats?.deliver_get_details?.rate ?? 0,
-    })),
+    ...queues.slice(0, 500).map(rabbitQueueResource),
     ...exchanges.slice(0, 500).map((exchange) => ({
       name: exchange.name || "(default)",
       kind: "exchange" as const,

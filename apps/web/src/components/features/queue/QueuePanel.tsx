@@ -38,7 +38,7 @@ export function QueuePanel({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [tls, setTls] = useState(false);
-  const [managementUrl, setManagementUrl] = useState("http://localhost:15672");
+  const [managementUrl, setManagementUrl] = useState("");
   const [status, setStatus] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [virtualHost, setVirtualHost] = useState("/");
@@ -67,7 +67,9 @@ export function QueuePanel({
     username: username.trim(),
     tls,
     ...(broker === "kafka" ? { saslMechanism } : {}),
-    ...(broker === "rabbitmq" ? { managementUrl, virtualHost } : {}),
+    ...(broker === "rabbitmq"
+      ? { ...(managementUrl.trim() ? { managementUrl: managementUrl.trim() } : {}), virtualHost }
+      : {}),
   });
   const editSelected = () => {
     if (!selected) return;
@@ -79,7 +81,7 @@ export function QueuePanel({
     setUsername(selected.username ?? "");
     setSaslMechanism(selected.saslMechanism ?? "plain");
     setTls(selected.tls);
-    setManagementUrl(selected.managementUrl ?? "http://localhost:15672");
+    setManagementUrl(selected.managementUrl ?? "");
     setVirtualHost(selected.virtualHost ?? "/");
     setPassword("");
   };
@@ -101,17 +103,26 @@ export function QueuePanel({
     }
     let active = true;
     let request = 0;
+    let inFlight = false;
     const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
       const current = ++request;
-      const result = await inspect({
-        environmentId,
-        input: { projectId, connectionId: selected.id },
-      });
-      if (!active || current !== request) return;
-      if (result._tag === "Success") {
-        setResources(result.value);
-        setStatus(`${result.value.length} resources · updated ${new Date().toLocaleTimeString()}`);
-      } else setStatus("Could not inspect broker");
+      try {
+        const result = await inspect({
+          environmentId,
+          input: { projectId, connectionId: selected.id },
+        });
+        if (!active || current !== request) return;
+        if (result._tag === "Success") {
+          setResources(result.value);
+          setStatus(
+            `${result.value.length} resources · updated ${new Date().toLocaleTimeString()}`,
+          );
+        } else setStatus("Could not inspect broker");
+      } finally {
+        inFlight = false;
+      }
     };
     void refresh();
     const timer = setInterval(() => void refresh(), 5000);
@@ -173,7 +184,7 @@ export function QueuePanel({
           onChange={(e) => {
             const next = e.target.value as typeof broker;
             setBroker(next);
-            setPort(next === "kafka" ? 9092 : 5672);
+            setPort(next === "kafka" ? 9092 : tls ? 5671 : 5672);
           }}
         >
           <option value="kafka">Kafka</option>
@@ -233,12 +244,22 @@ export function QueuePanel({
           <input
             aria-label="Management URL"
             className="rounded-md border bg-background px-3 py-2"
+            placeholder={`Default: ${tls ? "https" : "http"}://host:${tls ? 15671 : 15672}`}
             value={managementUrl}
             onChange={(e) => setManagementUrl(e.target.value)}
           />
         )}
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={tls} onChange={(e) => setTls(e.target.checked)} /> TLS
+          <input
+            type="checkbox"
+            checked={tls}
+            onChange={(e) => {
+              const enabled = e.target.checked;
+              setTls(enabled);
+              if (broker === "rabbitmq") setPort(enabled ? 5671 : 5672);
+            }}
+          />{" "}
+          TLS
         </label>
         <div className="flex flex-wrap gap-2 sm:col-span-2">
           <button className="rounded-md border px-3 py-2 text-sm" onClick={() => void testNew()}>

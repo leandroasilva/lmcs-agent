@@ -10,7 +10,7 @@ export const QueueConnection = Schema.Struct({
   name: TrimmedNonEmptyString,
   broker: QueueBroker,
   host: TrimmedNonEmptyString,
-  port: PositiveInt,
+  port: PositiveInt.check(Schema.isLessThanOrEqualTo(65535)),
   username: Schema.optional(Schema.String),
   saslMechanism: Schema.optional(Schema.Literals(["plain", "scram-sha-256", "scram-sha-512"])),
   virtualHost: Schema.optional(Schema.String),
