@@ -8,6 +8,19 @@ import {
 } from "effect/unstable/http";
 import type { QueueConnectInput, QueueResource } from "@lmcstools/core";
 
+const saslConfig = (input: QueueConnectInput) => {
+  if (!input.connection.username) return undefined;
+  const credentials = { username: input.connection.username, password: input.password };
+  switch (input.connection.saslMechanism ?? "plain") {
+    case "plain":
+      return { mechanism: "plain" as const, ...credentials };
+    case "scram-sha-256":
+      return { mechanism: "scram-sha-256" as const, ...credentials };
+    case "scram-sha-512":
+      return { mechanism: "scram-sha-512" as const, ...credentials };
+  }
+};
+
 const httpJson = (url: string, username: string, password: string) =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -32,17 +45,10 @@ const httpJson = (url: string, username: string, password: string) =>
 
 export async function testQueueConnection(input: QueueConnectInput) {
   if (input.connection.broker === "kafka") {
+    const sasl = saslConfig(input);
     const kafka = new Kafka({
       brokers: [`${input.connection.host}:${input.connection.port}`],
-      ...(input.connection.username
-        ? {
-            sasl: {
-              mechanism: input.connection.saslMechanism ?? "plain",
-              username: input.connection.username,
-              password: input.password,
-            },
-          }
-        : {}),
+      ...(sasl ? { sasl } : {}),
       ...(input.connection.tls ? { ssl: true } : {}),
       connectionTimeout: 8000,
       requestTimeout: 8000,
@@ -71,17 +77,10 @@ export async function listQueueResources(
   input: QueueConnectInput,
 ): Promise<ReadonlyArray<QueueResource>> {
   if (input.connection.broker === "kafka") {
+    const sasl = saslConfig(input);
     const kafka = new Kafka({
       brokers: [`${input.connection.host}:${input.connection.port}`],
-      ...(input.connection.username
-        ? {
-            sasl: {
-              mechanism: input.connection.saslMechanism ?? "plain",
-              username: input.connection.username,
-              password: input.password,
-            },
-          }
-        : {}),
+      ...(sasl ? { sasl } : {}),
       ...(input.connection.tls ? { ssl: true } : {}),
       connectionTimeout: 8000,
       requestTimeout: 8000,
@@ -169,19 +168,15 @@ export async function listQueueResources(
       publishRate: queue.message_stats?.publish_details?.rate ?? 0,
       deliverRate: queue.message_stats?.deliver_get_details?.rate ?? 0,
     })),
-    ...exchanges
-      .slice(0, 500)
-      .map((exchange) => ({
-        name: exchange.name || "(default)",
-        kind: "exchange" as const,
-        parent: exchange.type,
-      })),
-    ...bindings
-      .slice(0, 500)
-      .map((binding) => ({
-        name: `${binding.source} → ${binding.destination} (${binding.routing_key})`,
-        kind: "binding" as const,
-        parent: binding.destination_type,
-      })),
+    ...exchanges.slice(0, 500).map((exchange) => ({
+      name: exchange.name || "(default)",
+      kind: "exchange" as const,
+      parent: exchange.type,
+    })),
+    ...bindings.slice(0, 500).map((binding) => ({
+      name: `${binding.source} → ${binding.destination} (${binding.routing_key})`,
+      kind: "binding" as const,
+      parent: binding.destination_type,
+    })),
   ];
 }
