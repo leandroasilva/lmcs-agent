@@ -198,6 +198,11 @@ import {
   testMongoConnection,
 } from "./database/MongoDriver.ts";
 import {
+  executeRedisQuery,
+  listRedisObjects,
+  testRedisConnection,
+} from "./database/RedisDriver.ts";
+import {
   DatabaseOperationError,
   type DatabaseConnectInput,
   type DatabaseConnectionIdInput,
@@ -3284,7 +3289,9 @@ const makeWsRpcLayer = (
                       ? testPostgresConnection(resolved)
                       : resolved.connection.engine === "mysql"
                         ? testMysqlConnection(resolved)
-                        : testMongoConnection(resolved),
+                        : resolved.connection.engine === "mongodb"
+                          ? testMongoConnection(resolved)
+                          : testRedisConnection(resolved),
                   catch: () =>
                     new DatabaseOperationError({
                       operation: "connect",
@@ -3348,7 +3355,9 @@ const makeWsRpcLayer = (
                       ? listPostgresObjects(resolved)
                       : resolved.connection.engine === "mysql"
                         ? listMysqlObjects(resolved)
-                        : listMongoObjects(resolved),
+                        : resolved.connection.engine === "mongodb"
+                          ? listMongoObjects(resolved)
+                          : listRedisObjects(resolved),
                   catch: () =>
                     new DatabaseOperationError({
                       operation: "objects",
@@ -3370,7 +3379,9 @@ const makeWsRpcLayer = (
                       ? executePostgresQuery(resolved, input.query, input.page, input.pageSize)
                       : resolved.connection.engine === "mysql"
                         ? executeMysqlQuery(resolved, input.query, input.page, input.pageSize)
-                        : executeMongoQuery(resolved, input.query, input.page, input.pageSize),
+                        : resolved.connection.engine === "mongodb"
+                          ? executeMongoQuery(resolved, input.query, input.page, input.pageSize)
+                          : executeRedisQuery(resolved, input.query, input.page, input.pageSize),
                   catch: () =>
                     new DatabaseOperationError({
                       operation: "query",

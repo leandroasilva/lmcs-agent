@@ -36,6 +36,7 @@
     "mysql2": "^3.27.0",
     "node-pty": "^1.1.0",
     "pg": "^8.23.1",
+    "redis": "^6.4.0",
     "stream-chain": "^4.2.5",
     "stream-json": "3.6.0",
     "yaml": "catalog:",

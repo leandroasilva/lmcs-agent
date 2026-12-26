@@ -16,6 +16,7 @@ import {
   databaseTestConnection,
 } from "~/state/database";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { formatEnvironmentQueryError } from "~/state/query";
 import { databaseColumnsQuery, databasePreviewQuery } from "./databaseQueries";
 
 export function DatabasePanel({
@@ -76,7 +77,7 @@ export function DatabasePanel({
       setQueryResult(result.value);
       setPage(nextPage);
       setStatus(`${result.value.rowCount} rows · ${result.value.elapsedMs} ms`);
-    } else setStatus("Query failed");
+    } else setStatus(formatEnvironmentQueryError(result.cause));
   };
   const [name, setName] = useState("");
   const [engine, setEngine] = useState<DatabaseConnection["engine"]>("postgresql");
@@ -284,14 +285,21 @@ export function DatabasePanel({
                   type="button"
                   className="text-xs underline"
                   onClick={() => {
-                    const nextQuery = databasePreviewQuery(selectedConnection, object);
+                    const nextQuery =
+                      selectedConnection.engine === "redis"
+                        ? JSON.stringify({
+                            key: object.name,
+                            type: object.children[0]?.name ?? "string",
+                          })
+                        : databasePreviewQuery(selectedConnection, object);
                     setQuery(nextQuery);
                     void runQuery(0, nextQuery);
                   }}
                 >
                   Preview rows
                 </button>
-                {selectedConnection.engine !== "mongodb" ? (
+                {selectedConnection.engine !== "mongodb" &&
+                selectedConnection.engine !== "redis" ? (
                   <button
                     type="button"
                     className="text-xs underline"
@@ -309,7 +317,11 @@ export function DatabasePanel({
             ))}
           </ul>
           <label className="block text-sm">
-            {selectedConnection.engine === "mongodb" ? "Mongo query (JSON)" : "SQL query"}
+            {selectedConnection.engine === "mongodb"
+              ? "Mongo query (JSON)"
+              : selectedConnection.engine === "redis"
+                ? "Redis read query (JSON)"
+                : "SQL query"}
             <textarea
               className="mt-1 min-h-24 w-full rounded border bg-background p-2 font-mono"
               value={query}
@@ -323,7 +335,9 @@ export function DatabasePanel({
               placeholder={
                 selectedConnection.engine === "mongodb"
                   ? '{"collection":"users","filter":{}}'
-                  : "SELECT * FROM table_name"
+                  : selectedConnection.engine === "redis"
+                    ? '{"key":"session:123","type":"hash"}'
+                    : "SELECT * FROM table_name"
               }
             />
           </label>
@@ -363,19 +377,31 @@ export function DatabasePanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {queryResult.rows.map((row, index) => (
-                    <tr key={`${page}-${index}`}>
-                      {row.map((value, column) => (
-                        <td key={column} className="border p-2">
-                          {value == null
-                            ? "NULL"
-                            : typeof value === "object"
-                              ? JSON.stringify(value)
-                              : String(value)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
+                  {queryResult.rows
+                    .reduce<Array<{ key: string; row: readonly unknown[] }>>((rows, row) => {
+                      const baseKey = JSON.stringify(row);
+                      const duplicate = rows.filter((entry) =>
+                        entry.key.startsWith(`${baseKey}:`),
+                      ).length;
+                      rows.push({ key: `${baseKey}:${duplicate}`, row });
+                      return rows;
+                    }, [])
+                    .map(({ key, row }) => (
+                      <tr key={`${page}:${key}`}>
+                        {row.map((value, column) => (
+                          <td
+                            key={`${key}:${queryResult.columns[column] ?? column}`}
+                            className="border p-2"
+                          >
+                            {value == null
+                              ? "NULL"
+                              : typeof value === "object"
+                                ? JSON.stringify(value)
+                                : String(value)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
                 </tbody>
               </table>
               <div className="mt-2 flex gap-2">
@@ -417,12 +443,21 @@ export function DatabasePanel({
             onChange={(event) => {
               const next = event.target.value as DatabaseConnection["engine"];
               setEngine(next);
-              setPort(next === "postgresql" ? 5432 : next === "mysql" ? 3306 : 27017);
+              setPort(
+                next === "postgresql"
+                  ? 5432
+                  : next === "mysql"
+                    ? 3306
+                    : next === "mongodb"
+                      ? 27017
+                      : 6379,
+              );
             }}
           >
             <option value="postgresql">PostgreSQL</option>
             <option value="mysql">MySQL</option>
             <option value="mongodb">MongoDB</option>
+            <option value="redis">Redis</option>
           </select>
         </label>
         <label className="block text-sm">
@@ -456,11 +491,16 @@ export function DatabasePanel({
           />
         </label>
         <label className="block text-sm">
-          Database
+          {engine === "redis" ? "Database index (0–15)" : "Database"}
           <input
             className="mt-1 w-full rounded border bg-background p-2"
             value={database}
             onChange={(event) => setDatabase(event.target.value)}
+            type={engine === "redis" ? "number" : "text"}
+            min={engine === "redis" ? 0 : undefined}
+            max={engine === "redis" ? 15 : undefined}
+            step={engine === "redis" ? 1 : undefined}
+            inputMode={engine === "redis" ? "numeric" : undefined}
             required
           />
         </label>
