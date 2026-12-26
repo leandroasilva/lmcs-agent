@@ -286,7 +286,10 @@ export function DatabasePanel({
                   onClick={() => {
                     const nextQuery =
                       selectedConnection.engine === "redis"
-                        ? JSON.stringify({ key: object.name, type: "string" })
+                        ? JSON.stringify({
+                            key: object.name,
+                            type: object.children[0]?.name ?? "string",
+                          })
                         : databasePreviewQuery(selectedConnection, object);
                     setQuery(nextQuery);
                     void runQuery(0, nextQuery);
