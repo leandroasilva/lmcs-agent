@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Hammer, Loader2, CheckCircle2, XCircle, Wrench, Bot } from "lucide-react";
 import type { ProviderRuntimeEvent } from "@lmcstools/core";
 import { cn } from "~/lib/utils";
@@ -108,23 +108,47 @@ interface ToolCallListProps {
  * Shows the most recent tool calls first.
  */
 export function ToolCallList({ events }: ToolCallListProps) {
+  const [expanded, setExpanded] = useState(false);
   if (events.length === 0) {
     return null;
   }
 
-  // Show most recent first, limit to last 10
-  const recentEvents = events.slice(-10).reverse();
+  const latestEvent = events[events.length - 1];
+  const activeCount = events.filter((event) => {
+    const payload = event.payload as { status?: string };
+    return (payload?.status ?? "inProgress") === "inProgress";
+  }).length;
 
   return (
     <div className="space-y-2">
-      <div className="text-xs font-medium text-muted-foreground">
-        {events.length === 1 ? "1 tool call" : `${events.length} tool calls`}
-      </div>
-      <div className="space-y-1">
-        {recentEvents.map((event, index) => (
-          <ToolCallRow key={`${event.itemId}-${index}`} event={event} />
-        ))}
-      </div>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+        className="flex w-full items-center gap-2 text-left text-xs font-medium text-muted-foreground"
+      >
+        <span>
+          {events.length} tool {events.length === 1 ? "call" : "calls"}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>{activeCount > 0 ? `${activeCount} em execução` : "última atividade"}</span>
+        {latestEvent && (
+          <span className="min-w-0 flex-1 truncate text-foreground">
+            {String(
+              (latestEvent.payload as { toolName?: string; title?: string }).toolName ??
+                (latestEvent.payload as { title?: string }).title ??
+                "Tool",
+            )}
+          </span>
+        )}
+      </button>
+      {expanded && (
+        <div className="space-y-1">
+          {[...events].reverse().map((event, index) => (
+            <ToolCallRow key={`${event.itemId}-${index}`} event={event} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
