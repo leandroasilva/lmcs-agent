@@ -16,6 +16,7 @@ import {
   databaseTestConnection,
 } from "~/state/database";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { formatEnvironmentQueryError } from "~/state/query";
 import { databaseColumnsQuery, databasePreviewQuery } from "./databaseQueries";
 
 export function DatabasePanel({
@@ -76,7 +77,7 @@ export function DatabasePanel({
       setQueryResult(result.value);
       setPage(nextPage);
       setStatus(`${result.value.rowCount} rows · ${result.value.elapsedMs} ms`);
-    } else setStatus("Query failed");
+    } else setStatus(formatEnvironmentQueryError(result.cause));
   };
   const [name, setName] = useState("");
   const [engine, setEngine] = useState<DatabaseConnection["engine"]>("postgresql");
@@ -376,19 +377,31 @@ export function DatabasePanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {queryResult.rows.map((row, index) => (
-                    <tr key={`${page}-${index}`}>
-                      {row.map((value, column) => (
-                        <td key={column} className="border p-2">
-                          {value == null
-                            ? "NULL"
-                            : typeof value === "object"
-                              ? JSON.stringify(value)
-                              : String(value)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
+                  {queryResult.rows
+                    .reduce<Array<{ key: string; row: readonly unknown[] }>>((rows, row) => {
+                      const baseKey = JSON.stringify(row);
+                      const duplicate = rows.filter((entry) =>
+                        entry.key.startsWith(`${baseKey}:`),
+                      ).length;
+                      rows.push({ key: `${baseKey}:${duplicate}`, row });
+                      return rows;
+                    }, [])
+                    .map(({ key, row }) => (
+                      <tr key={`${page}:${key}`}>
+                        {row.map((value, column) => (
+                          <td
+                            key={`${key}:${queryResult.columns[column] ?? column}`}
+                            className="border p-2"
+                          >
+                            {value == null
+                              ? "NULL"
+                              : typeof value === "object"
+                                ? JSON.stringify(value)
+                                : String(value)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
                 </tbody>
               </table>
               <div className="mt-2 flex gap-2">
@@ -478,11 +491,16 @@ export function DatabasePanel({
           />
         </label>
         <label className="block text-sm">
-          Database
+          {engine === "redis" ? "Database index (0–15)" : "Database"}
           <input
             className="mt-1 w-full rounded border bg-background p-2"
             value={database}
             onChange={(event) => setDatabase(event.target.value)}
+            type={engine === "redis" ? "number" : "text"}
+            min={engine === "redis" ? 0 : undefined}
+            max={engine === "redis" ? 15 : undefined}
+            step={engine === "redis" ? 1 : undefined}
+            inputMode={engine === "redis" ? "numeric" : undefined}
             required
           />
         </label>
