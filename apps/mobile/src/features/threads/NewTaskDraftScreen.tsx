@@ -184,12 +184,6 @@ export function NewTaskDraftScreen(props: {
     /** The project was just added by a clone that is still running. */
     readonly cloning?: boolean;
   };
-  readonly initialAgentModelSelection?: {
-    readonly providerInstanceId?: string;
-    readonly model?: string;
-  };
-  readonly initialAgentProfileId?: string;
-  readonly initialAgentInstructions?: string;
   readonly initialPrompt?: string;
   /** Queued outbox message id when editing an existing pending task. */
   readonly pendingTaskId?: string;
@@ -231,29 +225,6 @@ export function NewTaskDraftScreen(props: {
       (environment) => environment.environmentId === selectedProject.environmentId,
     )?.connectionState === "connected";
   const modelUnavailable = environmentConnected && flow.selectedModelOption?.isUnavailable === true;
-  const initialAgentProviderModels = props.initialAgentModelSelection
-    ? props.initialAgentModelSelection.providerInstanceId
-      ? flow.modelOptions.filter(
-          (option) =>
-            option.selection.instanceId === props.initialAgentModelSelection?.providerInstanceId,
-        )
-      : []
-    : [];
-  const initialAgentModelOption = props.initialAgentModelSelection
-    ? props.initialAgentModelSelection.model
-      ? initialAgentProviderModels.find(
-          (option) => option.selection.model === props.initialAgentModelSelection?.model,
-        )
-      : (initialAgentProviderModels.find((option) => option.isDefault && !option.isUnavailable) ??
-        initialAgentProviderModels.find((option) => !option.isUnavailable))
-    : null;
-  const initialAgentModelUnavailable = Boolean(
-    props.initialAgentModelSelection &&
-    selectedEnvironmentServerConfig &&
-    (!props.initialAgentModelSelection.providerInstanceId ||
-      !initialAgentModelOption ||
-      initialAgentModelOption.isUnavailable === true),
-  );
   // A project added by cloning exists before its files do: the prompt can be
   // written meanwhile, but Start waits for the clone.
   const projectCloneState = useProjectClone(
@@ -668,7 +639,6 @@ export function NewTaskDraftScreen(props: {
   // A new navigation to this mounted screen delivers a fresh initialProjectRef
   // reference — treat it as a new request and let it apply again.
   const lastInitialProjectRefRef = useRef(props.initialProjectRef);
-  const appliedAgentModelSelectionRef = useRef<string | null>(null);
 
   useEffect(() => {
     // Pending-task editing and draft resumption own project selection (and
@@ -759,39 +729,6 @@ export function NewTaskDraftScreen(props: {
     selectedProject,
     selectedProjectKey,
     setProject,
-  ]);
-
-  useEffect(() => {
-    const profileSelection = props.initialAgentModelSelection;
-    const projectRef = props.initialProjectRef;
-    if (
-      !profileSelection ||
-      !profileSelection.providerInstanceId ||
-      !projectRef?.environmentId ||
-      !projectRef.projectId ||
-      selectedProject?.environmentId !== projectRef.environmentId ||
-      selectedProject.id !== projectRef.projectId
-    ) {
-      return;
-    }
-    const requestKey = `${projectRef.environmentId}:${projectRef.projectId}:${profileSelection.providerInstanceId}:${profileSelection.model ?? "default"}`;
-    if (appliedAgentModelSelectionRef.current === requestKey) return;
-    const providerOptions = flow.modelOptions.filter(
-      (option) => option.selection.instanceId === profileSelection.providerInstanceId,
-    );
-    const modelOption = profileSelection.model
-      ? providerOptions.find((option) => option.selection.model === profileSelection.model)
-      : (providerOptions.find((option) => option.isDefault && !option.isUnavailable) ??
-        providerOptions.find((option) => !option.isUnavailable));
-    if (!modelOption || modelOption.isUnavailable) return;
-    flow.setSelectedModelKey(modelOption.key);
-    appliedAgentModelSelectionRef.current = requestKey;
-  }, [
-    flow.modelOptions,
-    flow.setSelectedModelKey,
-    props.initialAgentModelSelection,
-    props.initialProjectRef,
-    selectedProject,
   ]);
 
   useEffect(() => {
@@ -1343,10 +1280,6 @@ export function NewTaskDraftScreen(props: {
       // A task that waits in the outbox cannot know the checkout it will
       // drain against; one that sends now runs against the live one.
       currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
-      ...(props.initialAgentProfileId ? { agentProfileId: props.initialAgentProfileId } : {}),
-      ...(props.initialAgentInstructions
-        ? { agentInstructions: props.initialAgentInstructions }
-        : {}),
     });
     if (!message) {
       return;
@@ -1686,18 +1619,6 @@ export function NewTaskDraftScreen(props: {
         >
           <Text className="text-xs text-foreground">{t("settings.threads.modelUnavailable")}</Text>
         </Pressable>
-      ) : null}
-      {initialAgentModelUnavailable ? (
-        <View className="px-3 py-2">
-          <Text className="text-xs text-foreground-muted">
-            {t("settings.agents.modelUnavailable", {
-              model:
-                props.initialAgentModelSelection?.model ??
-                props.initialAgentModelSelection?.providerInstanceId ??
-                t("settings.agents.provider"),
-            })}
-          </Text>
-        </View>
       ) : null}
 
       <ComposerSurface

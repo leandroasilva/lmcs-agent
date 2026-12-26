@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, BotIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import { ArrowLeftIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -166,11 +166,6 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   }, [isMobile, navigate, setOpenMobile]);
 
-  const handleAgentsClick = useCallback(() => {
-    closeMobileSidebar();
-    void navigate({ to: "/agents" });
-  }, [closeMobileSidebar, navigate]);
-
   const handleBackClick = useCallback(() => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -204,7 +199,6 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={t("sidebar.chrome.usage")}
             onClick={handleUsageClick}
           />
-          <SidebarUtilityItem icon={<BotIcon />} label="Agents" onClick={handleAgentsClick} />
         </>
       )}
       <SidebarUpdatePill />

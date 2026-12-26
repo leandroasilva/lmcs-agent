@@ -213,6 +213,37 @@ import {
   removeDatabaseConnection,
   saveDatabaseConnection,
 } from "./database/DatabaseConnectionStore.ts";
+import {
+  QueueOperationError,
+  type QueueConnectInput,
+  type QueueConnectionIdInput,
+} from "@lmcstools/core";
+import {
+  getQueueConnection,
+  listQueueConnections,
+  removeQueueConnection,
+  saveQueueConnection,
+} from "./queue/QueueConnectionStore.ts";
+import { listQueueResources, testQueueConnection } from "./queue/QueueDriver.ts";
+
+const resolveQueueInput = (input: QueueConnectInput | QueueConnectionIdInput) =>
+  "connection" in input
+    ? Effect.succeed(input)
+    : getQueueConnection(input.projectId, input.connectionId).pipe(
+        Effect.mapError(
+          () =>
+            new QueueOperationError({ operation: "connect", detail: "Could not load connection." }),
+        ),
+        Effect.flatMap(
+          Option.match({
+            onNone: () =>
+              Effect.fail(
+                new QueueOperationError({ operation: "connect", detail: "Connection not found." }),
+              ),
+            onSome: Effect.succeed,
+          }),
+        ),
+      );
 
 const resolveDatabaseInput = (input: DatabaseConnectInput | DatabaseConnectionIdInput) =>
   "connection" in input
@@ -3391,6 +3422,82 @@ const makeWsRpcLayer = (
               ),
             ),
             { "rpc.aggregate": "database" },
+          ),
+        [WS_METHODS.queueTestConnection]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.queueTestConnection,
+            resolveQueueInput(input).pipe(
+              Effect.flatMap((resolved) =>
+                Effect.tryPromise({
+                  try: () => testQueueConnection(resolved),
+                  catch: () =>
+                    new QueueOperationError({
+                      operation: "connect",
+                      detail: "The broker connection could not be established.",
+                    }),
+                }),
+              ),
+            ),
+            { "rpc.aggregate": "queue" },
+          ),
+        [WS_METHODS.queueListConnections]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.queueListConnections,
+            listQueueConnections(input.projectId).pipe(
+              Effect.mapError(
+                () =>
+                  new QueueOperationError({
+                    operation: "connect",
+                    detail: "Could not load broker connections.",
+                  }),
+              ),
+            ),
+            { "rpc.aggregate": "queue" },
+          ),
+        [WS_METHODS.queueSaveConnection]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.queueSaveConnection,
+            saveQueueConnection(input).pipe(
+              Effect.mapError(
+                () =>
+                  new QueueOperationError({
+                    operation: "connect",
+                    detail: "Could not save broker connection.",
+                  }),
+              ),
+            ),
+            { "rpc.aggregate": "queue" },
+          ),
+        [WS_METHODS.queueRemoveConnection]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.queueRemoveConnection,
+            removeQueueConnection(input.projectId, input.connectionId).pipe(
+              Effect.mapError(
+                () =>
+                  new QueueOperationError({
+                    operation: "connect",
+                    detail: "Could not remove broker connection.",
+                  }),
+              ),
+            ),
+            { "rpc.aggregate": "queue" },
+          ),
+        [WS_METHODS.queueListResources]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.queueListResources,
+            resolveQueueInput(input).pipe(
+              Effect.flatMap((resolved) =>
+                Effect.tryPromise({
+                  try: () => listQueueResources(resolved),
+                  catch: () =>
+                    new QueueOperationError({
+                      operation: "resources",
+                      detail: "Could not inspect broker resources.",
+                    }),
+                }),
+              ),
+            ),
+            { "rpc.aggregate": "queue" },
           ),
         [WS_METHODS.sourceControlLookupRepository]: (input) =>
           observeRpcEffect(

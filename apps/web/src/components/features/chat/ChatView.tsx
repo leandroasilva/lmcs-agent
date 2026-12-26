@@ -216,6 +216,7 @@ import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavail
 import { RightPanelTabs } from "../../layout/RightPanelTabs";
 import { AgentsPanel } from "../../layout/AgentsPanel";
 import { DatabasePanel } from "../database/DatabasePanel";
+import { QueuePanel } from "../queue/QueuePanel";
 import { LinkPullRequestDialogHost } from "../pullRequest/LinkPullRequestDialog";
 import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
 import { useDeviceState } from "~/state/device";
@@ -1975,71 +1976,6 @@ export default function ChatView(props: ChatViewProps) {
   // Explicit composer choices and existing server threads retain their permissions.
   const runtimeMode = composerRuntimeMode ?? activeServerThread?.runtimeMode ?? defaultRuntimeMode;
   const isLocalDraftThread = !isServerThread && localDraftThread !== undefined;
-  const activeAgentProfileName = activeThread?.agentProfileId
-    ? (settings.agentProfiles.find((profile) => profile.id === activeThread.agentProfileId)?.name ??
-      t("chat.header.unknownAgentProfile"))
-    : undefined;
-  const availableAgentProfiles = settings.agentProfiles
-    .filter((profile) => profile.archivedAt === null)
-    .map(({ id, name }) => ({ id, name }));
-  const selectActiveAgentProfile = useCallback(
-    (profileId: string) => {
-      if (!activeThread) return;
-      const profile = settings.agentProfiles.find(
-        (candidate) => candidate.id === profileId && candidate.archivedAt === null,
-      );
-      if (!profile) return;
-      const input = { agentProfileId: profile.id, agentInstructions: profile.instructions };
-      if (isLocalDraftThread && draftId) {
-        useComposerDraftStore.getState().setDraftThreadContext(draftId, input);
-        return;
-      }
-      if (!isServerThread) return;
-      void updateThreadMetadata({
-        environmentId: activeThread.environmentId,
-        input: { threadId: activeThread.id, ...input },
-      }).then((result) => {
-        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-          toastManager.add({ type: "error", title: t("chat.header.changeAgentProfileFailed") });
-        }
-      });
-    },
-    [
-      activeThread,
-      draftId,
-      isLocalDraftThread,
-      isServerThread,
-      settings.agentProfiles,
-      t,
-      updateThreadMetadata,
-    ],
-  );
-  const unlinkActiveAgentProfile = useCallback(() => {
-    if (!activeThread?.agentProfileId) return;
-    if (isLocalDraftThread && draftId) {
-      useComposerDraftStore.getState().setDraftThreadContext(draftId, {
-        agentProfileId: null,
-        agentInstructions: null,
-      });
-      return;
-    }
-    if (!isServerThread) return;
-    void updateThreadMetadata({
-      environmentId: activeThread.environmentId,
-      input: {
-        threadId: activeThread.id,
-        agentProfileId: null,
-        agentInstructions: null,
-      },
-    }).then((result) => {
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        toastManager.add({
-          type: "error",
-          title: t("chat.header.unlinkAgentProfileFailed"),
-        });
-      }
-    });
-  }, [activeThread, draftId, isLocalDraftThread, isServerThread, t, updateThreadMetadata]);
   const canCheckoutPullRequestIntoThread = isLocalDraftThread;
   const activeThreadId = activeThread?.id ?? null;
   const activeThreadEnvironmentId = activeThread?.environmentId ?? null;
@@ -4707,6 +4643,10 @@ export default function ChatView(props: ChatViewProps) {
   const addDatabaseSurface = useCallback(() => {
     if (!activeThreadRef || !activeProject) return;
     useRightPanelStore.getState().open(activeThreadRef, "database");
+  }, [activeProject, activeThreadRef]);
+  const addQueueSurface = useCallback(() => {
+    if (!activeThreadRef || !activeProject) return;
+    useRightPanelStore.getState().open(activeThreadRef, "queue");
   }, [activeProject, activeThreadRef]);
   const supportsThreadPullRequests =
     serverConfig?.environment.capabilities.threadPullRequests === true;
@@ -9923,6 +9863,12 @@ export default function ChatView(props: ChatViewProps) {
         environmentId={activeThread.environmentId}
         threadRef={activeThreadRef}
       />
+    ) : renderedRightPanelSurface?.kind === "queue" && activeProject ? (
+      <QueuePanel
+        projectId={activeProject.id}
+        environmentId={activeThread.environmentId}
+        threadRef={activeThreadRef}
+      />
     ) : renderedRightPanelSurface?.kind === "device" ? (
       <Suspense fallback={null}>
         <DevicePanel
@@ -10050,13 +9996,6 @@ export default function ChatView(props: ChatViewProps) {
             activeThreadId={activeThread.id}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
-            availableAgentProfiles={availableAgentProfiles}
-            selectedAgentProfileId={activeThread.agentProfileId}
-            onSelectAgentProfile={selectActiveAgentProfile}
-            {...(activeAgentProfileName ? { agentProfileName: activeAgentProfileName } : {})}
-            {...(activeThread.agentProfileId
-              ? { onUnlinkAgentProfile: unlinkActiveAgentProfile }
-              : {})}
             isServerThread={isServerThread}
             activeProject={activeProject}
             openInCwd={gitCwd}
@@ -10608,6 +10547,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurface}
           onAddAgents={addAgentsSurface}
           {...(activeProject ? { onAddDatabase: addDatabaseSurface } : {})}
+          {...(activeProject ? { onAddQueue: addQueueSurface } : {})}
           onAddDevice={addDeviceSurface}
           browserAvailable={isPreviewSupportedInRuntime()}
           terminalAvailable={activeProject !== null}
@@ -10666,6 +10606,7 @@ export default function ChatView(props: ChatViewProps) {
             onAddPullRequests={addPullRequestsSurface}
             onAddAgents={addAgentsSurface}
             {...(activeProject ? { onAddDatabase: addDatabaseSurface } : {})}
+            {...(activeProject ? { onAddQueue: addQueueSurface } : {})}
             onAddDevice={addDeviceSurface}
             browserAvailable={isPreviewSupportedInRuntime()}
             terminalAvailable={activeProject !== null}

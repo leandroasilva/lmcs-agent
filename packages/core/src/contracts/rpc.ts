@@ -290,8 +290,20 @@ import {
   DatabaseQueryResult,
   DatabaseSavedQueryInput,
 } from "./database.ts";
+import {
+  QueueConnectInput,
+  QueueConnection,
+  QueueConnectionIdInput,
+  QueueOperationError,
+  QueueResource,
+} from "./queue.ts";
 
 export const WS_METHODS = {
+  queueTestConnection: "queue.testConnection",
+  queueListConnections: "queue.listConnections",
+  queueSaveConnection: "queue.saveConnection",
+  queueRemoveConnection: "queue.removeConnection",
+  queueListResources: "queue.listResources",
   databaseTestConnection: "database.testConnection",
   databaseListConnections: "database.listConnections",
   databaseSaveConnection: "database.saveConnection",
@@ -1003,6 +1015,31 @@ const WsDatabaseExecuteRpc = Rpc.make(WS_METHODS.databaseExecute, {
   success: DatabaseQueryResult,
   error: Schema.Union([DatabaseOperationError, EnvironmentAuthorizationError]),
 });
+const WsQueueTestConnectionRpc = Rpc.make(WS_METHODS.queueTestConnection, {
+  payload: Schema.Union([QueueConnectInput, QueueConnectionIdInput]),
+  success: Schema.Struct({ serverVersion: Schema.String }),
+  error: Schema.Union([QueueOperationError, EnvironmentAuthorizationError]),
+});
+const WsQueueListConnectionsRpc = Rpc.make(WS_METHODS.queueListConnections, {
+  payload: Schema.Struct({ projectId: TrimmedNonEmptyString }),
+  success: Schema.Array(QueueConnection),
+  error: Schema.Union([QueueOperationError, EnvironmentAuthorizationError]),
+});
+const WsQueueSaveConnectionRpc = Rpc.make(WS_METHODS.queueSaveConnection, {
+  payload: QueueConnectInput,
+  success: QueueConnection,
+  error: Schema.Union([QueueOperationError, EnvironmentAuthorizationError]),
+});
+const WsQueueRemoveConnectionRpc = Rpc.make(WS_METHODS.queueRemoveConnection, {
+  payload: QueueConnectionIdInput,
+  success: Schema.Void,
+  error: Schema.Union([QueueOperationError, EnvironmentAuthorizationError]),
+});
+const WsQueueListResourcesRpc = Rpc.make(WS_METHODS.queueListResources, {
+  payload: Schema.Union([QueueConnectInput, QueueConnectionIdInput]),
+  success: Schema.Array(QueueResource),
+  error: Schema.Union([QueueOperationError, EnvironmentAuthorizationError]),
+});
 
 const WsProjectsSearchEntriesRpc = Rpc.make(WS_METHODS.projectsSearchEntries, {
   payload: ProjectSearchEntriesInput,
@@ -1588,6 +1625,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsDatabaseRemoveConnectionRpc,
   WsDatabaseListObjectsRpc,
   WsDatabaseExecuteRpc,
+  WsQueueTestConnectionRpc,
+  WsQueueListConnectionsRpc,
+  WsQueueSaveConnectionRpc,
+  WsQueueRemoveConnectionRpc,
+  WsQueueListResourcesRpc,
   WsProjectCloneStartRpc,
   WsProjectCloneCancelRpc,
   WsProjectCloneRetryRpc,

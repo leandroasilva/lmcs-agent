@@ -224,12 +224,6 @@ function SettingsIndexSections() {
           disabled={noServerTargets}
         />
         <SettingsRow
-          icon="brain"
-          label={t("settings.index.agents")}
-          target="SettingsAgents"
-          disabled={noServerTargets}
-        />
-        <SettingsRow
           icon="arrow.clockwise"
           label={t("settings.index.maintenance")}
           target="SettingsEnvironmentMaintenance"

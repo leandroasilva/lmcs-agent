@@ -11,7 +11,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@lmcstools/client/state/runtime";
-import { BotIcon, ChevronDownIcon, EllipsisIcon, UnlinkIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon } from "lucide-react";
 import {
   memo,
   useCallback,
@@ -60,11 +60,6 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   draftId?: DraftId;
   activeThreadTitle: string;
-  agentProfileName?: string;
-  selectedAgentProfileId?: string | null | undefined;
-  availableAgentProfiles?: ReadonlyArray<{ id: string; name: string }>;
-  onSelectAgentProfile?: (profileId: string) => void;
-  onUnlinkAgentProfile?: () => void;
   /** Drafts have no server thread yet, so the title carries no action menu. */
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -86,8 +81,6 @@ interface ChatHeaderProps {
   ) => Promise<ProjectScriptActionResult>;
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
 }
-
-const EMPTY_AGENT_PROFILES: ReadonlyArray<{ id: string; name: string }> = [];
 
 /**
  * Rename commit rule shared with the sidebar's inline rename: trim, reject
@@ -118,11 +111,6 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   draftId,
   activeThreadTitle,
-  agentProfileName,
-  selectedAgentProfileId,
-  availableAgentProfiles = EMPTY_AGENT_PROFILES,
-  onSelectAgentProfile,
-  onUnlinkAgentProfile,
   isServerThread,
   activeProject,
   activeProjectScripts,
@@ -487,53 +475,6 @@ export const ChatHeader = memo(function ChatHeader({
             </Tooltip>
           )}
         </WorkspaceBreadcrumbItem>
-        {onSelectAgentProfile ? (
-          <Menu>
-            <MenuTrigger
-              render={<Button size="compact" variant="ghost" className="max-w-40" />}
-              aria-label={t("chat.header.chooseAgentProfile")}
-              title={agentProfileName ?? t("chat.header.chooseAgentProfile")}
-            >
-              <BotIcon aria-hidden className="size-3.5 shrink-0" />
-              <span className="truncate text-xs">
-                {agentProfileName ?? t("chat.header.chooseAgentProfile")}
-              </span>
-              <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-            </MenuTrigger>
-            <MenuPopup align="start" className="min-w-52">
-              {availableAgentProfiles.map((profile) => (
-                <MenuItem
-                  key={profile.id}
-                  disabled={profile.id === selectedAgentProfileId}
-                  onClick={() => onSelectAgentProfile(profile.id)}
-                >
-                  <BotIcon aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{profile.name}</span>
-                  {profile.id === selectedAgentProfileId ? <span aria-hidden>✓</span> : null}
-                </MenuItem>
-              ))}
-              {availableAgentProfiles.length > 0 && onUnlinkAgentProfile ? <MenuSeparator /> : null}
-              {onUnlinkAgentProfile ? (
-                <MenuItem onClick={onUnlinkAgentProfile}>
-                  <UnlinkIcon aria-hidden />
-                  {t("chat.header.unlinkAgentProfile", { name: agentProfileName ?? "" })}
-                </MenuItem>
-              ) : null}
-            </MenuPopup>
-          </Menu>
-        ) : agentProfileName ? (
-          <span className="inline-flex min-w-0 items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
-            <BotIcon aria-hidden className="size-3 shrink-0" />
-            <Tooltip>
-              <TooltipTrigger render={<span className="max-w-28 truncate" />}>
-                {agentProfileName}
-              </TooltipTrigger>
-              <TooltipPopup>
-                {t("chat.header.agentProfile", { name: agentProfileName })}
-              </TooltipPopup>
-            </Tooltip>
-          </span>
-        ) : null}
       </WorkspaceBreadcrumb>
       <div
         ref={headerActionsRef}
