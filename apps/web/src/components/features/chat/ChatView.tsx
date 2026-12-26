@@ -216,6 +216,7 @@ import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavail
 import { RightPanelTabs } from "../../layout/RightPanelTabs";
 import { AgentsPanel } from "../../layout/AgentsPanel";
 import { DatabasePanel } from "../database/DatabasePanel";
+import { QueuePanel } from "../queue/QueuePanel";
 import { LinkPullRequestDialogHost } from "../pullRequest/LinkPullRequestDialog";
 import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
 import { useDeviceState } from "~/state/device";
@@ -4707,6 +4708,10 @@ export default function ChatView(props: ChatViewProps) {
   const addDatabaseSurface = useCallback(() => {
     if (!activeThreadRef || !activeProject) return;
     useRightPanelStore.getState().open(activeThreadRef, "database");
+  }, [activeProject, activeThreadRef]);
+  const addQueueSurface = useCallback(() => {
+    if (!activeThreadRef || !activeProject) return;
+    useRightPanelStore.getState().open(activeThreadRef, "queue");
   }, [activeProject, activeThreadRef]);
   const supportsThreadPullRequests =
     serverConfig?.environment.capabilities.threadPullRequests === true;
@@ -9923,6 +9928,8 @@ export default function ChatView(props: ChatViewProps) {
         environmentId={activeThread.environmentId}
         threadRef={activeThreadRef}
       />
+    ) : renderedRightPanelSurface?.kind === "queue" && activeProject ? (
+      <QueuePanel projectId={activeProject.id} environmentId={activeThread.environmentId} />
     ) : renderedRightPanelSurface?.kind === "device" ? (
       <Suspense fallback={null}>
         <DevicePanel
@@ -10608,6 +10615,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurface}
           onAddAgents={addAgentsSurface}
           {...(activeProject ? { onAddDatabase: addDatabaseSurface } : {})}
+          {...(activeProject ? { onAddQueue: addQueueSurface } : {})}
           onAddDevice={addDeviceSurface}
           browserAvailable={isPreviewSupportedInRuntime()}
           terminalAvailable={activeProject !== null}
@@ -10666,6 +10674,7 @@ export default function ChatView(props: ChatViewProps) {
             onAddPullRequests={addPullRequestsSurface}
             onAddAgents={addAgentsSurface}
             {...(activeProject ? { onAddDatabase: addDatabaseSurface } : {})}
+            {...(activeProject ? { onAddQueue: addQueueSurface } : {})}
             onAddDevice={addDeviceSurface}
             browserAvailable={isPreviewSupportedInRuntime()}
             terminalAvailable={activeProject !== null}

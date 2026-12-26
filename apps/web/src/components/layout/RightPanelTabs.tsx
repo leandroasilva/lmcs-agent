@@ -16,6 +16,7 @@ import { getTerminalLabel } from "@lmcstools/core/terminalLabels";
 import {
   Bot,
   Database,
+  ListTree,
   Smartphone,
   ChevronDown,
   ChevronLeft,
@@ -124,6 +125,7 @@ interface RightPanelTabsProps {
   onAddPullRequests: () => void;
   onAddAgents: () => void;
   onAddDatabase?: () => void;
+  onAddQueue?: () => void;
   onAddDevice: () => void;
   browserAvailable: boolean;
   terminalAvailable: boolean;
@@ -328,6 +330,7 @@ function RightPanelEmptyState(props: {
   onAddPullRequests: () => void;
   onAddAgents: () => void;
   onAddDatabase?: () => void;
+  onAddQueue?: () => void;
   onAddDevice: () => void;
   browserAvailable: boolean;
   terminalAvailable: boolean;
@@ -413,6 +416,15 @@ function RightPanelEmptyState(props: {
       available: props.onAddDatabase !== undefined,
       disabledReason: "Select a project to open Database.",
       onClick: props.onAddDatabase ?? (() => undefined),
+      badgeCount: 0,
+    },
+    {
+      label: "Queue",
+      icon: ListTree,
+      shortcut: "U",
+      available: props.onAddQueue !== undefined,
+      disabledReason: "Select a project to open Queue.",
+      onClick: props.onAddQueue ?? (() => undefined),
       badgeCount: 0,
     },
     {
@@ -952,6 +964,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       onClick: props.onAddDatabase ?? (() => undefined),
     },
     {
+      label: "Queue",
+      icon: ListTree,
+      shortcut: "U",
+      available: props.onAddQueue !== undefined,
+      disabledReason: "Select a project to open Queue.",
+      onClick: props.onAddQueue ?? (() => undefined),
+    },
+    {
       label: "Device",
       icon: Smartphone,
       shortcut: "M",
@@ -1442,6 +1462,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddAgents={props.onAddAgents}
             {...(props.onAddDatabase ? { onAddDatabase: props.onAddDatabase } : {})}
+            {...(props.onAddQueue ? { onAddQueue: props.onAddQueue } : {})}
             onAddDevice={props.onAddDevice}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
