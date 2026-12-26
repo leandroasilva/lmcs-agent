@@ -480,6 +480,38 @@
         "licenseId": "MIT",
         "copyrights": ["Copyright (c) 2012, Mark Cavage"]
       }
+    },
+    {
+      "name": "pg-types",
+      "generatedNotice": { "licenseId": "MIT", "copyrights": ["Copyright (c) Brian Carlson"] }
+    },
+    {
+      "name": "pgpass",
+      "generatedNotice": { "licenseId": "MIT", "copyrights": ["Copyright (c) Brian Carlson"] }
+    },
+    {
+      "name": "redis",
+      "generatedNotice": { "licenseId": "MIT", "copyrights": ["Copyright (c) Redis Ltd."] }
+    },
+    {
+      "name": "@redis/bloom",
+      "generatedNotice": { "licenseId": "MIT", "copyrights": ["Copyright (c) Redis Ltd."] }
+    },
+    {
+      "name": "@redis/client",
+      "generatedNotice": { "licenseId": "MIT", "copyrights": ["Copyright (c) Redis Ltd."] }
+    },
+    {
+      "name": "@redis/json",
+      "generatedNotice": { "licenseId": "MIT", "copyrights": ["Copyright (c) Redis Ltd."] }
+    },
+    {
+      "name": "@redis/search",
+      "generatedNotice": { "licenseId": "MIT", "copyrights": ["Copyright (c) Redis Ltd."] }
+    },
+    {
+      "name": "@redis/time-series",
+      "generatedNotice": { "licenseId": "MIT", "copyrights": ["Copyright (c) Redis Ltd."] }
     }
   ]
 }
