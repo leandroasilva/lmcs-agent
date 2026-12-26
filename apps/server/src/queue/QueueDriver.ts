@@ -1,5 +1,34 @@
 import { Kafka } from "kafkajs";
+import * as Effect from "effect/Effect";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/unstable/http";
 import type { QueueConnectInput, QueueResource } from "@lmcstools/core";
+
+const httpJson = (url: string, username: string, password: string) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+      const body = yield* client
+        .execute(
+          HttpClientRequest.get(url).pipe(
+            HttpClientRequest.setHeader(
+              "authorization",
+              `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`,
+            ),
+          ),
+        )
+        .pipe(
+          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap((response) => response.json),
+          Effect.timeout("8 seconds"),
+        );
+      return body;
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
+  );
 
 export async function testQueueConnection(input: QueueConnectInput) {
   if (input.connection.broker === "kafka") {
@@ -8,7 +37,7 @@ export async function testQueueConnection(input: QueueConnectInput) {
       ...(input.connection.username
         ? {
             sasl: {
-              mechanism: "plain",
+              mechanism: input.connection.saslMechanism ?? "plain",
               username: input.connection.username,
               password: input.password,
             },
@@ -30,14 +59,11 @@ export async function testQueueConnection(input: QueueConnectInput) {
   const base =
     input.connection.managementUrl ??
     `http${input.connection.tls ? "s" : ""}://${input.connection.host}:15672`;
-  const response = await fetch(`${base.replace(/\/$/, "")}/api/overview`, {
-    headers: {
-      authorization: `Basic ${Buffer.from(`${input.connection.username ?? "guest"}:${input.password}`).toString("base64")}`,
-    },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(`RabbitMQ management API returned ${response.status}`);
-  const overview = (await response.json()) as { rabbitmq_version?: string };
+  const overview = (await httpJson(
+    `${base.replace(/\/$/, "")}/api/overview`,
+    input.connection.username ?? "guest",
+    input.password,
+  )) as { rabbitmq_version?: string };
   return { serverVersion: `RabbitMQ ${overview.rabbitmq_version ?? "connected"}` };
 }
 
@@ -50,7 +76,7 @@ export async function listQueueResources(
       ...(input.connection.username
         ? {
             sasl: {
-              mechanism: "plain",
+              mechanism: input.connection.saslMechanism ?? "plain",
               username: input.connection.username,
               password: input.password,
             },
@@ -75,8 +101,24 @@ export async function listQueueResources(
             parent: topic.name,
           });
       }
-      for (const group of groups.groups)
+      for (const group of groups.groups) {
         resources.push({ name: group.groupId, kind: "consumer-group" });
+        const offsets = await admin.fetchOffsets({ groupId: group.groupId }).catch(() => []);
+        for (const topic of offsets) {
+          const highWatermarks = await admin.fetchTopicOffsets(topic.topic).catch(() => []);
+          for (const partition of topic.partitions) {
+            const high = highWatermarks.find(
+              (candidate) => candidate.partition === partition.partition,
+            )?.high;
+            resources.push({
+              name: `${topic.topic}[${partition.partition}]`,
+              kind: "partition",
+              parent: group.groupId,
+              lag: Math.max(0, Number(high ?? partition.offset) - Number(partition.offset)),
+            });
+          }
+        }
+      }
       return resources;
     } finally {
       await admin.disconnect().catch(() => undefined);
@@ -85,14 +127,12 @@ export async function listQueueResources(
   const base =
     input.connection.managementUrl ??
     `http${input.connection.tls ? "s" : ""}://${input.connection.host}:15672`;
-  const auth = `Basic ${Buffer.from(`${input.connection.username ?? "guest"}:${input.password}`).toString("base64")}`;
   const vhost = encodeURIComponent(input.connection.virtualHost ?? "/");
-  const response = await fetch(`${base.replace(/\/$/, "")}/api/queues/${vhost}`, {
-    headers: { authorization: auth },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(`RabbitMQ management API returned ${response.status}`);
-  const queues = (await response.json()) as Array<{
+  const queues = (await httpJson(
+    `${base.replace(/\/$/, "")}/api/queues/${vhost}`,
+    input.connection.username ?? "guest",
+    input.password,
+  )) as Array<{
     name: string;
     messages?: number;
     messages_ready?: number;
@@ -103,16 +143,45 @@ export async function listQueueResources(
       deliver_get_details?: { rate?: number };
     };
   }>;
-  return queues
-    .slice(0, 500)
-    .map((queue) => ({
+  const exchanges = (await httpJson(
+    `${base.replace(/\/$/, "")}/api/exchanges/${vhost}`,
+    input.connection.username ?? "guest",
+    input.password,
+  )) as Array<{ name: string; type?: string }>;
+  const bindings = (await httpJson(
+    `${base.replace(/\/$/, "")}/api/bindings/${vhost}`,
+    input.connection.username ?? "guest",
+    input.password,
+  )) as Array<{
+    source: string;
+    destination: string;
+    destination_type: string;
+    routing_key: string;
+  }>;
+  return [
+    ...queues.slice(0, 500).map((queue) => ({
       name: queue.name,
-      kind: "queue",
+      kind: "queue" as const,
       messageCount: queue.messages ?? 0,
       readyCount: queue.messages_ready ?? 0,
       unackedCount: queue.messages_unacknowledged ?? 0,
       consumers: queue.consumers ?? 0,
       publishRate: queue.message_stats?.publish_details?.rate ?? 0,
       deliverRate: queue.message_stats?.deliver_get_details?.rate ?? 0,
-    }));
+    })),
+    ...exchanges
+      .slice(0, 500)
+      .map((exchange) => ({
+        name: exchange.name || "(default)",
+        kind: "exchange" as const,
+        parent: exchange.type,
+      })),
+    ...bindings
+      .slice(0, 500)
+      .map((binding) => ({
+        name: `${binding.source} → ${binding.destination} (${binding.routing_key})`,
+        kind: "binding" as const,
+        parent: binding.destination_type,
+      })),
+  ];
 }

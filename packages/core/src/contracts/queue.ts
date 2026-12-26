@@ -12,6 +12,7 @@ export const QueueConnection = Schema.Struct({
   host: TrimmedNonEmptyString,
   port: PositiveInt,
   username: Schema.optional(Schema.String),
+  saslMechanism: Schema.optional(Schema.Literals(["plain", "scram-sha-256", "scram-sha-512"])),
   virtualHost: Schema.optional(Schema.String),
   tls: Schema.Boolean,
   managementUrl: Schema.optional(Schema.String),
@@ -28,6 +29,7 @@ export const QueueConnectionIdInput = Schema.Struct({
   projectId: TrimmedNonEmptyString,
   connectionId: TrimmedNonEmptyString,
 });
+export type QueueConnectionIdInput = typeof QueueConnectionIdInput.Type;
 
 export const QueueResource = Schema.Struct({
   name: TrimmedNonEmptyString,

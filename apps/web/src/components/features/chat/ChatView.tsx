@@ -9929,7 +9929,11 @@ export default function ChatView(props: ChatViewProps) {
         threadRef={activeThreadRef}
       />
     ) : renderedRightPanelSurface?.kind === "queue" && activeProject ? (
-      <QueuePanel projectId={activeProject.id} environmentId={activeThread.environmentId} />
+      <QueuePanel
+        projectId={activeProject.id}
+        environmentId={activeThread.environmentId}
+        threadRef={activeThreadRef}
+      />
     ) : renderedRightPanelSurface?.kind === "device" ? (
       <Suspense fallback={null}>
         <DevicePanel
