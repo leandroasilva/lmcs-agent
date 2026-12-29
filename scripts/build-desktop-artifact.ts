@@ -2723,6 +2723,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     buildConfig.mac = {
+      // This script builds a fresh electron-builder config instead of copying
+      // apps/desktop/package.json's build section. Preserve its pinned identity
+      // so duplicate Developer ID certificates cannot make signing ambiguous.
+      identity: desktopPackageJson.build.mac.identity,
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
@@ -2740,7 +2744,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       // The script handles notarization manually after the build to avoid stapling
       // failures due to transient network issues with Apple's servers.
       notarize: false,
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      // electron-builder resolves a unique certificate by hash, but later
+      // invokes codesign with the shared certificate name. Our wrapper uses
+      // CSC_NAME (when pinned locally) to pass the exact identity through.
+      sign: path.join(repoRoot, "scripts/sign-macos.ts"),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,

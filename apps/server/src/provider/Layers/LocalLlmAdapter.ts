@@ -35,6 +35,7 @@ import { agentTools, executeAgentTool } from "../Drivers/LocalLlm/tools.ts";
 import type { ProviderAdapterShape } from "../Services/ProviderAdapter.ts";
 
 const PROVIDER = ProviderDriverKind.make("localLlm");
+const MAX_TOOL_ROUNDS = 1000;
 type AdapterError = ProviderAdapterRequestError | ProviderAdapterSessionNotFoundError;
 type Adapter = ProviderAdapterShape<AdapterError>;
 interface SessionContext {
@@ -174,7 +175,7 @@ export function makeLocalLlmAdapter(
             type: "turn.started",
             payload: { model: context.model },
           });
-          for (let step = 0; step < 40; step++) {
+          for (let step = 0; step < MAX_TOOL_ROUNDS; step++) {
             if (controller.signal.aborted) return;
             const calls = new Map<number, { id: string; name: string; arguments: string }>();
             let content = "";
@@ -305,7 +306,7 @@ export function makeLocalLlmAdapter(
           }
           return yield* failure(
             "sendTurn",
-            "Agent reached the limit of 40 tool rounds. Send another message to continue.",
+            `Agent reached the limit of ${MAX_TOOL_ROUNDS} tool rounds. Send another message to continue.`,
           );
         }).pipe(
           Effect.matchEffect({

@@ -635,6 +635,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       // Windows unpacks native files explicitly so their JavaScript and metadata
       // stay archived. Other platforms retain electron-builder's defaults.
+      assert.equal(
+        (mac.mac as Record<string, unknown>).identity,
+        "897BB202A7D07769B690DA9FBDD0384543F67177",
+      );
       assert.notProperty(mac, "asar");
       assert.notProperty(linux, "asar");
       assert.notProperty(mac, "asarUnpack");
