@@ -679,6 +679,29 @@ export class DesktopBuildNoArtifactsProducedError extends Schema.TaggedError<Des
   }
 }
 
+export class MacNotarizationRejectedError extends Schema.TaggedError<MacNotarizationRejectedError>()(
+  "MacNotarizationRejectedError",
+  {
+    status: Schema.String,
+    submissionId: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Apple did not accept the macOS DMG for notarization (status: ${this.status}, submission: ${this.submissionId}). Run "xcrun notarytool log ${this.submissionId}" for details.`;
+  }
+}
+
+export class MacSignedAppMissingError extends Schema.TaggedError<MacSignedAppMissingError>()(
+  "MacSignedAppMissingError",
+  {
+    distPath: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `No macOS app bundle was found to verify in ${this.distPath}`;
+  }
+}
+
 export class WslRuntimeArchiveMissingError extends Schema.TaggedError<WslRuntimeArchiveMissingError>()(
   "WslRuntimeArchiveMissingError",
   {
@@ -833,6 +856,28 @@ const spawnAndCollectOutput = Effect.fn("spawnAndCollectOutput")(function* (
   );
 
   return { stdout, stderr, exitCode } as const;
+});
+
+const decodeNotarytoolResult = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.optionalKey(Schema.String),
+      status: Schema.optionalKey(Schema.String),
+    }),
+  ),
+);
+
+/** `notarytool submit --wait` can exit 0 for a rejected submission, so check its status. */
+export const assertNotarizationAccepted = Effect.fn("assertNotarizationAccepted")(function* (
+  notarytoolJson: string,
+) {
+  const result = yield* decodeNotarytoolResult(notarytoolJson);
+  if (result.status !== "Accepted") {
+    return yield* new MacNotarizationRejectedError({
+      status: result.status ?? "unknown",
+      submissionId: result.id ?? "unknown",
+    });
+  }
 });
 
 const resolveGitCommitHash = Effect.fn("resolveGitCommitHash")(function* (repoRoot: string) {
@@ -2723,10 +2768,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     buildConfig.mac = {
-      // This script builds a fresh electron-builder config instead of copying
-      // apps/desktop/package.json's build section. Preserve its pinned identity
-      // so duplicate Developer ID certificates cannot make signing ambiguous.
-      identity: desktopPackageJson.build.mac.identity,
+      // Do not pin a certificate here: CI signs with whichever certificate
+      // CSC_LINK holds, and electron-builder silently skips signing when a
+      // pinned one is absent. To choose between duplicate local certificates,
+      // set CSC_NAME to the certificate's SHA-1 hash.
+      // A --signed build must fail rather than ship an unsigned app.
+      ...(signed ? { forceCodeSigning: true } : {}),
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
@@ -3968,6 +4015,34 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   }
 
   const stageEntries = yield* fs.readDirectory(stageDistDir);
+
+  // Check the packaged app before copying anything that could be published.
+  if (options.platform === "mac" && options.signed) {
+    let verifiedApps = 0;
+    for (const entry of stageEntries) {
+      const entryPath = path.join(stageDistDir, entry);
+      const stat = yield* fs.stat(entryPath);
+      if (stat.type !== "Directory") continue;
+      for (const child of yield* fs.readDirectory(entryPath)) {
+        if (!child.endsWith(".app")) continue;
+        yield* runCommand(
+          ChildProcess.make("codesign", [
+            "--verify",
+            "--deep",
+            "--strict",
+            "--verbose=2",
+            path.join(entryPath, child),
+          ]),
+          { label: `codesign --verify ${child}`, verbose: options.verbose },
+        );
+        verifiedApps += 1;
+      }
+    }
+    if (verifiedApps === 0) {
+      return yield* new MacSignedAppMissingError({ distPath: stageDistDir });
+    }
+  }
+
   yield* fs.makeDirectory(options.outputDir, { recursive: true });
 
   const copiedArtifacts: string[] = [];
@@ -3999,7 +4074,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
 
       if (appleId && applePassword && appleTeamId) {
         yield* Effect.log("[desktop-artifact] Notarizing macOS DMG...");
-        yield* runCommand(
+        const notarization = yield* spawnAndCollectOutput(
           ChildProcess.make("xcrun", [
             "notarytool",
             "submit",
@@ -4011,12 +4086,19 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
             "--team-id",
             appleTeamId,
             "--wait",
+            "--output-format",
+            "json",
           ]),
-          {
-            label: "notarytool submit (macOS DMG)",
-            verbose: options.verbose,
-          },
         );
+        if (notarization.exitCode !== 0) {
+          return yield* new BuildCommandFailedError({
+            command: "notarytool submit (macOS DMG)",
+            exitCode: notarization.exitCode,
+            ...(notarization.stdout.trim() ? { stdoutTail: notarization.stdout } : {}),
+            ...(notarization.stderr.trim() ? { stderrTail: notarization.stderr } : {}),
+          });
+        }
+        yield* assertNotarizationAccepted(notarization.stdout);
         yield* Effect.log("[desktop-artifact] macOS DMG notarized successfully.");
       } else {
         yield* Effect.logWarning(
