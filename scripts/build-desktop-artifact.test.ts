@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 import {
+  assertNotarizationAccepted,
   BundleNotSelfContainedError,
   BuildCommandFailedError,
   parseWslRuntimeArchiveMembers,
@@ -37,6 +38,7 @@ import {
   LinuxIconResizeError,
   LinuxDesktopBuildPrerequisitesMissingError,
   MacDesktopBuildPrerequisitesMissingError,
+  MacNotarizationRejectedError,
   MacPasskeySigningConfigurationResolutionError,
   MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
@@ -635,10 +637,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       // Windows unpacks native files explicitly so their JavaScript and metadata
       // stay archived. Other platforms retain electron-builder's defaults.
-      assert.equal(
-        (mac.mac as Record<string, unknown>).identity,
-        "897BB202A7D07769B690DA9FBDD0384543F67177",
-      );
       assert.notProperty(mac, "asar");
       assert.notProperty(linux, "asar");
       assert.notProperty(mac, "asarUnpack");
@@ -1954,6 +1952,38 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         { name: "LMCS Code", schemes: ["t3code", "t3code-dev"] },
       ]);
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
+  it.effect("requires signing for signed macOS builds without pinning a certificate", () =>
+    Effect.gen(function* () {
+      for (const signed of [true, false]) {
+        const config = yield* createBuildConfig(
+          "mac",
+          "dmg",
+          "1.2.3",
+          signed,
+          false,
+          undefined,
+          undefined,
+        );
+        const mac = config.mac as Record<string, unknown>;
+        assert.notProperty(mac, "identity");
+        assert.equal(mac.forceCodeSigning, signed ? true : undefined);
+      }
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
+  it.effect("rejects notarization results that Apple did not accept", () =>
+    Effect.gen(function* () {
+      yield* assertNotarizationAccepted('{"id":"abc","status":"Accepted","message":"done"}');
+
+      const error = yield* assertNotarizationAccepted('{"id":"abc","status":"Invalid"}').pipe(
+        Effect.flip,
+      );
+      assert.instanceOf(error, MacNotarizationRejectedError);
+      assert.include(error.message, "Invalid");
+      assert.include(error.message, "abc");
+    }),
   );
 
   it.effect("uses the nightly DMG background for nightly macOS builds", () =>
