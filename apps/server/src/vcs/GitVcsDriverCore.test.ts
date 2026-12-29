@@ -974,7 +974,7 @@ for (const scenario of [
           if (!ChildProcess.isStandardCommand(command))
             return yield* Effect.die("expected Git command");
           if (command.args[0] !== "fetch") return makeNonRepositoryHandle();
-          assert.deepEqual(command.args, ["fetch", "--quiet", "origin"]);
+          assert.deepEqual(command.args, ["fetch", "--quiet", "--prune", "origin"]);
           assert.equal(command.options.env?.LC_ALL, "C");
           assert.equal(command.options.env?.GIT_TERMINAL_PROMPT, "0");
           yield* Ref.update(attempts, (count) => count + 1);
@@ -2274,6 +2274,53 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
         assert.equal(remoteOnly.refs.length, 1);
         assert.equal(remoteOnly.refs[0]?.name, `origin/${initialBranch}`);
         assert.equal(remoteOnly.refs[0]?.isRemote, true);
+      }),
+    );
+
+    it.effect("prunes remote branches deleted upstream when listing refs", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const remote = yield* makeTmpDir("git-vcs-driver-remote-");
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        yield* git(remote, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "origin", remote]);
+        yield* git(cwd, ["push", "origin", initialBranch]);
+        yield* git(cwd, ["push", "origin", `HEAD:refs/heads/feature/remote-gone`]);
+        yield* git(cwd, ["fetch", "origin"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        const before = yield* driver.listRefs({
+          cwd,
+          refKind: "remote",
+          includeMatchingRemoteRefs: true,
+        });
+        assert.isTrue(before.refs.some((ref) => ref.name === "origin/feature/remote-gone"));
+
+        yield* git(remote, ["branch", "-D", "feature/remote-gone"]);
+        yield* driver.fetchRemote({ cwd, remoteName: "origin" });
+
+        const after = yield* driver.listRefs({
+          cwd,
+          refKind: "remote",
+          includeMatchingRemoteRefs: true,
+        });
+        assert.isFalse(after.refs.some((ref) => ref.name === "origin/feature/remote-gone"));
+        assert.isTrue(after.refs.some((ref) => ref.name === `origin/${initialBranch}`));
+
+        yield* git(cwd, ["push", "origin", "HEAD:refs/heads/feature/background-gone"]);
+        yield* git(cwd, ["fetch", "origin"]);
+        yield* git(cwd, ["branch", "--set-upstream-to", `origin/${initialBranch}`]);
+        yield* git(remote, ["branch", "-D", "feature/background-gone"]);
+        yield* driver.statusDetailsRemote(cwd, { refreshUpstream: true });
+
+        const afterStatus = yield* driver.listRefs({
+          cwd,
+          refKind: "remote",
+          includeMatchingRemoteRefs: true,
+        });
+        assert.isFalse(
+          afterStatus.refs.some((ref) => ref.name === "origin/feature/background-gone"),
+        );
       }),
     );
 
