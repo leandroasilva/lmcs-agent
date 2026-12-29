@@ -1136,13 +1136,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return executeGit(
       "GitVcsDriver.fetchRemoteForStatus",
       fetchCwd,
-      ["--git-dir", gitCommonDir, "fetch", "--quiet", "--no-tags", remoteName],
+      ["--git-dir", gitCommonDir, "fetch", "--quiet", "--no-tags", "--prune", remoteName],
       {
         env: STATUS_UPSTREAM_REFRESH_ENV,
         fallbackErrorDetail: "Background Git fetch exited with a non-zero status.",
         timeoutMs: Duration.toMillis(STATUS_UPSTREAM_REFRESH_TIMEOUT),
       },
-    ).pipe(Effect.asVoid);
+    ).pipe(
+      Effect.tap(() => invalidateListRefsSnapshot(fetchCwd).pipe(Effect.ignore)),
+      Effect.asVoid,
+    );
   };
 
   const resolveRepositoryPathsUncached = Effect.fn("resolveRepositoryPathsUncached")(function* (
@@ -3618,6 +3621,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const fetchRemote: GitVcsDriver.GitVcsDriver["Service"]["fetchRemote"] = Effect.fn("fetchRemote")(
     function* (input) {
       const args = ["fetch", "--quiet", input.remoteName];
+      const fetchAllArgs = ["fetch", "--quiet", "--prune", input.remoteName];
       const options = {
         env: STATUS_UPSTREAM_REFRESH_ENV,
         fallbackErrorDetail: `git fetch ${input.remoteName} failed`,
@@ -3625,7 +3629,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const fetchAll = executeGitWithStableDiagnostics(
         "GitVcsDriver.fetchRemote",
         input.cwd,
-        args,
+        fetchAllArgs,
         {
           ...options,
           allowNonZeroExit: true,
@@ -3639,7 +3643,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                   ...gitCommandContext({
                     operation: "GitVcsDriver.fetchRemote",
                     cwd: input.cwd,
-                    args,
+                    args: fetchAllArgs,
                   }),
                   detail: fetchFailureDetail(result.stderr) ?? options.fallbackErrorDetail,
                   ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
