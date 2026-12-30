@@ -103,6 +103,7 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
     Effect.gen(function* () {
       const step = run.steps[index];
       if (!step) return Option.none();
+      if (step.modelSelection) return Option.some(step.modelSelection);
       const project = yield* snapshots.getProjectShellById(run.projectId);
       if (Option.isNone(project)) return Option.none();
       if (step.providerInstanceId && step.model) {
@@ -161,6 +162,20 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       }
 
       const previousOutput = index > 0 ? run.steps[index - 1]?.output : undefined;
+      const priorFeedback =
+        step.role === "execute"
+          ? [...run.steps]
+              .reverse()
+              .find(
+                (candidate) =>
+                  candidate.role === "verify" && candidate.verification === "changes-requested",
+              )?.output
+          : undefined;
+      const executeOutput = run.steps.find((candidate) => candidate.role === "execute")?.output;
+      const verifyContext =
+        step.role === "verify"
+          ? `\n\nReturn exactly one JSON object: {"decision":"approved"} or {"decision":"changes-requested","feedback":"..."}.\nExecution result:\n${executeOutput ?? previousOutput ?? "No execution result was recorded."}`
+          : "";
       const text = previousOutput
         ? `${step.task}\n\nResult from the previous step:\n${previousOutput}`
         : step.task;
@@ -171,7 +186,7 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         message: {
           messageId: MessageId.make(`workflow-run:${run.id}:${step.id}:message`),
           role: "user",
-          text,
+          text: `${text}${priorFeedback ? `\n\nVerifier feedback:\n${priorFeedback}` : ""}${verifyContext}`,
           attachments: [],
         },
         modelSelection: modelSelection.value,
@@ -203,7 +218,10 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         const started = yield* transition(run, {
           type: "step.started",
           stepId: step.id,
-          threadId: threadIdForStep(run.id, step.id),
+          threadId:
+            step.role === "execute" && step.threadId
+              ? ThreadId.make(step.threadId)
+              : threadIdForStep(run.id, `${step.id}:${run.verificationRetries ?? 0}`),
           at,
         });
         if (Option.isNone(started)) return Option.none<AgentWorkflowRun>();
@@ -232,10 +250,20 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         (message) => message.id === thread.latestTurn?.assistantMessageId,
       );
       const at = yield* timestamp;
+      const output = assistantMessage?.text.slice(0, 32_000);
+      const verification =
+        step.role === "verify"
+          ? output && /"decision"\s*:\s*"approved"/i.test(output)
+            ? ("approved" as const)
+            : output && /"decision"\s*:\s*"changes-requested"/i.test(output)
+              ? ("changes-requested" as const)
+              : undefined
+          : undefined;
       const next = yield* transition(run, {
         type: "step.succeeded",
         stepId: step.id,
-        ...(assistantMessage ? { output: assistantMessage.text.slice(0, 32_000) } : {}),
+        ...(output ? { output } : {}),
+        ...(verification ? { verification } : {}),
         at,
       });
       return next;

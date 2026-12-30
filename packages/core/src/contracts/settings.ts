@@ -1221,6 +1221,7 @@ export const AgentProfile = Schema.Struct({
   instructions: TrimmedNonEmptyString.check(Schema.isMaxLength(32_000)),
   providerInstanceId: Schema.optionalKey(ProviderInstanceId),
   model: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(200))),
+  modelSelection: Schema.optionalKey(ModelSelection),
   workspaceId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   /** Legacy chat launch hint; agent definitions are no longer scoped to projects. */
   projectId: Schema.optionalKey(ProjectId),
@@ -1233,6 +1234,7 @@ export const AgentWorkflowStep = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
   agentProfileId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   task: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
+  role: Schema.optionalKey(Schema.Literals(["plan", "execute", "verify"])),
 });
 export type AgentWorkflowStep = typeof AgentWorkflowStep.Type;
 
@@ -1243,6 +1245,13 @@ export const AgentWorkflow = Schema.Struct({
   description: TrimmedString.check(Schema.isMaxLength(500)),
   trigger: Schema.Literal("manual"),
   steps: Schema.Array(AgentWorkflowStep).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+  verificationRetryLimit: Schema.optionalKey(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isGreaterThanOrEqualTo(0),
+      Schema.isLessThanOrEqualTo(5),
+    ),
+  ),
   enabled: Schema.Boolean,
   workspaceId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   archivedAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),

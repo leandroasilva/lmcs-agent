@@ -8,6 +8,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { ModelSelection } from "./orchestration.ts";
 import type { AgentProfile, AgentWorkflow } from "./settings.ts";
 
 /** Durable workflow execution status, separate from the editable definition. */
@@ -35,6 +36,8 @@ export const AgentWorkflowRunStepSummary = Schema.Struct({
   name: TrimmedNonEmptyString,
   agentProfileId: TrimmedNonEmptyString,
   status: AgentWorkflowRunStepStatus,
+  role: Schema.optional(Schema.Literals(["plan", "execute", "verify"])),
+  verification: Schema.optional(Schema.Literals(["approved", "changes-requested"])),
   threadId: Schema.optional(Schema.String),
   error: Schema.optional(Schema.String),
   startedAt: Schema.optional(IsoDateTime),
@@ -51,6 +54,10 @@ export const AgentWorkflowRunStep = Schema.Struct({
   agentInstructions: Schema.String.check(Schema.isMaxLength(32_000)),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   model: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  modelSelection: Schema.optional(ModelSelection),
+  /** `verify` steps produce a structured approval decision consumed by the reactor. */
+  role: Schema.optional(Schema.Literals(["plan", "execute", "verify"])),
+  verification: Schema.optional(Schema.Literals(["approved", "changes-requested"])),
   output: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   status: AgentWorkflowRunStepStatus,
   threadId: Schema.optional(Schema.String),
@@ -66,6 +73,8 @@ export const AgentWorkflowRun = Schema.Struct({
   projectId: ProjectId,
   workflowId: TrimmedNonEmptyString,
   workflowName: TrimmedNonEmptyString,
+  retryLimit: Schema.optional(NonNegativeInt),
+  verificationRetries: Schema.optional(NonNegativeInt),
   status: AgentWorkflowRunStatus,
   currentStepIndex: Schema.NullOr(NonNegativeInt),
   steps: Schema.Array(AgentWorkflowRunStep),
@@ -103,6 +112,8 @@ export function summarizeAgentWorkflowRun(run: AgentWorkflowRun): AgentWorkflowR
       name: step.name,
       agentProfileId: step.agentProfileId,
       status: step.status,
+      ...(step.role ? { role: step.role } : {}),
+      ...(step.verification ? { verification: step.verification } : {}),
       ...(step.threadId ? { threadId: step.threadId } : {}),
       ...(step.error ? { error: step.error } : {}),
       ...(step.startedAt ? { startedAt: step.startedAt } : {}),
@@ -124,6 +135,7 @@ export function retryAgentWorkflowRun(
     projectId: source.projectId,
     workflowId: source.workflowId,
     workflowName: source.workflowName,
+    ...(source.retryLimit !== undefined ? { retryLimit: source.retryLimit } : {}),
     status: "queued",
     currentStepIndex: 0,
     steps: source.steps.map((step) => ({
@@ -134,6 +146,8 @@ export function retryAgentWorkflowRun(
       agentInstructions: step.agentInstructions,
       ...(step.providerInstanceId ? { providerInstanceId: step.providerInstanceId } : {}),
       ...(step.model ? { model: step.model } : {}),
+      ...(step.modelSelection ? { modelSelection: step.modelSelection } : {}),
+      ...(step.role ? { role: step.role } : {}),
       status: "pending",
     })),
     createdAt: input.createdAt,
@@ -154,6 +168,7 @@ export function resumeAgentWorkflowRun(
     projectId: source.projectId,
     workflowId: source.workflowId,
     workflowName: source.workflowName,
+    ...(source.retryLimit !== undefined ? { retryLimit: source.retryLimit } : {}),
     status: "queued",
     currentStepIndex,
     steps: source.steps.map((step, index) =>
@@ -167,6 +182,8 @@ export function resumeAgentWorkflowRun(
             agentInstructions: step.agentInstructions,
             ...(step.providerInstanceId ? { providerInstanceId: step.providerInstanceId } : {}),
             ...(step.model ? { model: step.model } : {}),
+            ...(step.modelSelection ? { modelSelection: step.modelSelection } : {}),
+            ...(step.role ? { role: step.role } : {}),
             status: "pending" as const,
           },
     ),
@@ -187,6 +204,7 @@ export const AgentWorkflowRunEvent = Schema.Union([
     type: Schema.Literal("step.succeeded"),
     stepId: TrimmedNonEmptyString,
     output: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
+    verification: Schema.optional(Schema.Literals(["approved", "changes-requested"])),
     at: IsoDateTime,
   }),
   Schema.Struct({
@@ -240,6 +258,8 @@ export function prepareAgentWorkflowRun(input: {
       agentInstructions: agent.instructions,
       ...(agent.providerInstanceId ? { providerInstanceId: agent.providerInstanceId } : {}),
       ...(agent.model ? { model: agent.model } : {}),
+      ...(agent.modelSelection ? { modelSelection: agent.modelSelection } : {}),
+      ...(step.role ? { role: step.role } : {}),
       status: "pending",
     });
   }
@@ -251,6 +271,7 @@ export function prepareAgentWorkflowRun(input: {
       projectId: input.projectId,
       workflowId: workflow.id,
       workflowName: workflow.name,
+      retryLimit: workflow.verificationRetryLimit ?? 1,
       status: "queued",
       currentStepIndex: null,
       steps,
@@ -323,6 +344,67 @@ export function applyAgentWorkflowRunEvent(
 
   if (current.status !== "running") return { ok: false, reason: "invalid-transition" };
   if (event.type === "step.succeeded") {
+    const verification = current.role === "verify" ? event.verification : undefined;
+    if (current.role === "verify" && verification === undefined) {
+      return { ok: false, reason: "invalid-transition" };
+    }
+    const executeIndex = run.steps.findIndex((step) => step.role === "execute");
+    const retries = run.verificationRetries ?? 0;
+    const retryLimit = run.retryLimit ?? 1;
+    if (verification === "changes-requested" && executeIndex >= 0 && retries < retryLimit) {
+      return {
+        ok: true,
+        run: {
+          ...run,
+          currentStepIndex: executeIndex,
+          verificationRetries: retries + 1,
+          steps: run.steps.map((step, index) =>
+            index === run.currentStepIndex
+              ? {
+                  ...step,
+                  status: "succeeded",
+                  verification,
+                  ...(event.output !== undefined ? { output: event.output } : {}),
+                  finishedAt: event.at,
+                }
+              : index === executeIndex
+                ? {
+                    ...step,
+                    status: "pending",
+                    threadId: undefined,
+                    startedAt: undefined,
+                    finishedAt: undefined,
+                    output: undefined,
+                  }
+                : step,
+          ),
+          updatedAt: event.at,
+        },
+      };
+    }
+    if (verification === "changes-requested") {
+      return {
+        ok: true,
+        run: {
+          ...run,
+          status: "failed",
+          currentStepIndex: null,
+          updatedAt: event.at,
+          finishedAt: event.at,
+          steps: run.steps.map((step, index) =>
+            index === run.currentStepIndex
+              ? {
+                  ...step,
+                  status: "failed",
+                  verification,
+                  ...(event.output !== undefined ? { output: event.output } : {}),
+                  finishedAt: event.at,
+                }
+              : step,
+          ),
+        },
+      };
+    }
     const nextStepIndex = run.steps.findIndex(
       (step, index) => index > run.currentStepIndex! && step.status === "pending",
     );
@@ -339,6 +421,7 @@ export function applyAgentWorkflowRunEvent(
                 ...step,
                 status: "succeeded",
                 ...(event.output !== undefined ? { output: event.output } : {}),
+                ...(verification ? { verification } : {}),
                 finishedAt: event.at,
               }
             : step,
