@@ -1,4 +1,43 @@
-import type { AgentProfile, AgentWorkflow, AgentWorkflowStep } from "../contracts/settings.ts";
+import type {
+  AgentProfile,
+  AgentWorkflow,
+  AgentWorkflowStep,
+  ServerSettingsPatch,
+} from "../contracts/settings.ts";
+
+/** Remove a profile without leaving workflows that point at missing agents. */
+export function removeAgentProfileFromSettings(
+  settings: Pick<
+    ServerSettingsPatch,
+    "agentProfiles" | "agentWorkflows" | "defaultAgentWorkflowId"
+  >,
+  profileId: string,
+): {
+  readonly agentProfiles: ReadonlyArray<AgentProfile>;
+  readonly agentWorkflows: ReadonlyArray<AgentWorkflow>;
+  readonly defaultAgentWorkflowId?: string | null;
+} {
+  const agentProfiles = (settings.agentProfiles ?? []).filter(
+    (profile) => profile.id !== profileId,
+  );
+  const replacement = agentProfiles[0];
+  const agentWorkflows = replacement
+    ? (settings.agentWorkflows ?? []).map((workflow) => ({
+        ...workflow,
+        steps: workflow.steps.map((step) =>
+          step.agentProfileId === profileId ? { ...step, agentProfileId: replacement.id } : step,
+        ),
+      }))
+    : [];
+  return {
+    agentProfiles,
+    agentWorkflows,
+    ...(settings.defaultAgentWorkflowId &&
+    !agentWorkflows.some((workflow) => workflow.id === settings.defaultAgentWorkflowId)
+      ? { defaultAgentWorkflowId: null }
+      : {}),
+  };
+}
 
 /** Update a workflow step's agent and role without mutating saved settings. */
 export function updateAgentWorkflowStep(

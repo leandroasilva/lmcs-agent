@@ -2063,6 +2063,7 @@ const makeWsRpcLayer = (
                   projectId: startCommand.projectId,
                   workflow,
                   agentProfiles: settings.agentProfiles,
+                  ...(startCommand.request ? { request: startCommand.request } : {}),
                   createdAt: startCommand.createdAt,
                 });
                 if (!prepared.ok) {

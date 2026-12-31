@@ -1622,6 +1622,7 @@ export default function ChatView(props: ChatViewProps) {
   }, [routeKind, routeThreadRef, routeThreadState]);
   const markThreadVisited = useUiStateStore((store) => store.markThreadVisited);
   const settings = useEnvironmentSettings(environmentId);
+  const [draftAgentWorkflowChoice, setDraftAgentWorkflowChoice] = useState("default");
   const setStickyComposerModelSelection = useComposerDraftStore(
     (store) => store.setStickyModelSelection,
   );
@@ -8606,13 +8607,18 @@ export default function ChatView(props: ChatViewProps) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        if (isLocalDraftThread && activeProject && settings.defaultAgentWorkflowId) {
+        const workflowId =
+          draftAgentWorkflowChoice === "default"
+            ? settings.defaultAgentWorkflowId
+            : draftAgentWorkflowChoice || null;
+        if (isLocalDraftThread && activeProject && workflowId) {
           const workflowStart = await startAgentWorkflowRun({
             environmentId,
             input: {
               projectId: activeProject.id,
-              workflowId: settings.defaultAgentWorkflowId,
+              workflowId,
               runId: `chat-${threadIdForSend}`,
+              request: trimmed.slice(0, 32_000),
             },
           });
           if (workflowStart._tag === "Failure") {
@@ -10236,6 +10242,25 @@ export default function ChatView(props: ChatViewProps) {
                         />
                       </div>
                     </div>
+                  ) : null}
+                  {isDraftHeroState && settings.agentWorkflows.length > 0 ? (
+                    <label className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
+                      Agent team
+                      <select
+                        aria-label="Agent team for this chat"
+                        className="h-8 max-w-48 rounded-md border border-input bg-background px-2 text-xs"
+                        value={draftAgentWorkflowChoice}
+                        onChange={(event) => setDraftAgentWorkflowChoice(event.target.value)}
+                      >
+                        <option value="default">Default team</option>
+                        <option value="">No team</option>
+                        {settings.agentWorkflows.map((workflow) => (
+                          <option key={workflow.id} value={workflow.id}>
+                            {workflow.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   ) : null}
                   <div
                     className="relative"

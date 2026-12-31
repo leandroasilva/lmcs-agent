@@ -14,6 +14,20 @@ import { AsyncResult } from "effect/unstable/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 import { useSettingsScope } from "./SettingsScopeContext";
 
+type AgentWorkflowRunSummary = import("@lmcstools/core").AgentWorkflowRunSummary;
+
+function mergeAgentWorkflowRunSummaries(
+  current: ReadonlyArray<AgentWorkflowRunSummary>,
+  updates: ReadonlyArray<AgentWorkflowRunSummary>,
+): ReadonlyArray<AgentWorkflowRunSummary> {
+  const byId = new Map(current.map((run) => [run.id, run]));
+  for (const run of updates) {
+    const existing = byId.get(run.id);
+    if (!existing || existing.updatedAt <= run.updatedAt) byId.set(run.id, run);
+  }
+  return [...byId.values()].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+}
+
 function updateStep(
   workflow: AgentWorkflow,
   stepId: string,
@@ -23,6 +37,17 @@ function updateStep(
     ...workflow,
     steps: workflow.steps.map((step) => (step.id === stepId ? { ...step, ...patch } : step)),
   };
+}
+
+function workflowRoleError(workflow: AgentWorkflow): string | null {
+  const roles = workflow.steps.flatMap((step) => (step.role ? [step.role] : []));
+  if (roles.length === 0) return null;
+  if (roles.filter((role) => role === "execute").length !== 1)
+    return "Configure exactly one Execute step.";
+  if (roles.filter((role) => role === "verify").length !== 1)
+    return "Configure exactly one Verify step.";
+  if (roles.filter((role) => role === "plan").length > 1) return "Configure at most one Plan step.";
+  return null;
 }
 
 function WorkflowRunEvents({
@@ -65,13 +90,11 @@ export function AgentWorkflowSettingsPanel() {
   });
   const [projectId, setProjectId] = useState("");
   const [runMessage, setRunMessage] = useState("");
-  const [runs, setRuns] = useState<
-    ReadonlyArray<import("@lmcstools/core").AgentWorkflowRunSummary>
-  >([]);
+  const [runs, setRuns] = useState<ReadonlyArray<AgentWorkflowRunSummary>>([]);
   const [runsLoading, setRunsLoading] = useState(false);
   const receiveRun = useCallback(
-    (run: import("@lmcstools/core").AgentWorkflowRunSummary) =>
-      setRuns((current) => [run, ...current.filter((item) => item.id !== run.id)]),
+    (run: AgentWorkflowRunSummary) =>
+      setRuns((current) => mergeAgentWorkflowRunSummaries(current, [run])),
     [],
   );
   const [environmentPart, projectPart] = projectId.split(":");
@@ -88,7 +111,8 @@ export function AgentWorkflowSettingsPanel() {
       input: { projectId: selectedProjectId, afterSequence: 0, limit: 100 },
     });
     setRunsLoading(false);
-    if (result._tag === "Success") setRuns(result.value.runs);
+    if (result._tag === "Success")
+      setRuns((current) => mergeAgentWorkflowRunSummaries(current, result.value.runs));
   }, [queryRuns, selectedEnvironmentId, selectedProjectId]);
   useEffect(() => {
     void refreshRuns();
@@ -403,6 +427,9 @@ export function AgentWorkflowSettingsPanel() {
       ) : null}
       {settings.agentWorkflows.map((workflow) => (
         <div key={workflow.id} className="space-y-3 border-t border-border/50 px-4 py-3">
+          {workflowRoleError(workflow) ? (
+            <p className="text-xs text-destructive">{workflowRoleError(workflow)}</p>
+          ) : null}
           <div className="flex gap-2">
             <Input
               aria-label="Workflow name"
@@ -475,6 +502,7 @@ export function AgentWorkflowSettingsPanel() {
               variant="outline"
               disabled={
                 !projectId ||
+                workflowRoleError(workflow) !== null ||
                 runs.some(
                   (run) =>
                     run.workflowId === workflow.id &&
@@ -524,6 +552,17 @@ export function AgentWorkflowSettingsPanel() {
                         · {run.steps[run.currentStepIndex]!.name}
                       </span>
                     ) : null}
+                    <div className="w-full ps-2 text-muted-foreground">
+                      {run.steps.map((step) => (
+                        <p key={step.id}>
+                          {step.name}: {step.status}
+                          {step.verification ? ` · ${step.verification}` : ""}
+                          {step.verification === "changes-requested" && step.output
+                            ? ` · ${step.output}`
+                            : ""}
+                        </p>
+                      ))}
+                    </div>
                     {run.status === "queued" || run.status === "running" ? (
                       <Button
                         size="xs"

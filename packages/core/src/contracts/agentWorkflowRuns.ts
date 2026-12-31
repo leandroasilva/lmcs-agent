@@ -38,6 +38,7 @@ export const AgentWorkflowRunStepSummary = Schema.Struct({
   status: AgentWorkflowRunStepStatus,
   role: Schema.optional(Schema.Literals(["plan", "execute", "verify"])),
   verification: Schema.optional(Schema.Literals(["approved", "changes-requested"])),
+  output: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   threadId: Schema.optional(Schema.String),
   error: Schema.optional(Schema.String),
   startedAt: Schema.optional(IsoDateTime),
@@ -73,6 +74,7 @@ export const AgentWorkflowRun = Schema.Struct({
   projectId: ProjectId,
   workflowId: TrimmedNonEmptyString,
   workflowName: TrimmedNonEmptyString,
+  request: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   retryLimit: Schema.optional(NonNegativeInt),
   verificationRetries: Schema.optional(NonNegativeInt),
   status: AgentWorkflowRunStatus,
@@ -114,6 +116,7 @@ export function summarizeAgentWorkflowRun(run: AgentWorkflowRun): AgentWorkflowR
       status: step.status,
       ...(step.role ? { role: step.role } : {}),
       ...(step.verification ? { verification: step.verification } : {}),
+      ...(step.output ? { output: step.output } : {}),
       ...(step.threadId ? { threadId: step.threadId } : {}),
       ...(step.error ? { error: step.error } : {}),
       ...(step.startedAt ? { startedAt: step.startedAt } : {}),
@@ -135,6 +138,7 @@ export function retryAgentWorkflowRun(
     projectId: source.projectId,
     workflowId: source.workflowId,
     workflowName: source.workflowName,
+    ...(source.request ? { request: source.request } : {}),
     ...(source.retryLimit !== undefined ? { retryLimit: source.retryLimit } : {}),
     status: "queued",
     currentStepIndex: 0,
@@ -168,6 +172,7 @@ export function resumeAgentWorkflowRun(
     projectId: source.projectId,
     workflowId: source.workflowId,
     workflowName: source.workflowName,
+    ...(source.request ? { request: source.request } : {}),
     ...(source.retryLimit !== undefined ? { retryLimit: source.retryLimit } : {}),
     status: "queued",
     currentStepIndex,
@@ -229,7 +234,8 @@ export type AgentWorkflowRunPreparation =
         | "workflow-archived"
         | "workflow-disabled"
         | "agent-unavailable"
-        | "agent-archived";
+        | "agent-archived"
+        | "ambiguous-role";
       readonly stepId?: string;
     };
 
@@ -261,11 +267,24 @@ export function prepareAgentWorkflowRun(input: {
   readonly projectId: ProjectId;
   readonly workflow: AgentWorkflow;
   readonly agentProfiles: ReadonlyArray<AgentProfile>;
+  readonly request?: string;
   readonly createdAt: string;
 }): AgentWorkflowRunPreparation {
   const { workflow } = input;
   if (workflow.archivedAt) return { ok: false, reason: "workflow-archived" };
   if (workflow.enabled === false) return { ok: false, reason: "workflow-disabled" };
+  const roleSteps = workflow.steps.filter((step) => step.role !== undefined);
+  if (roleSteps.length > 0) {
+    const counts = new Map<string, number>();
+    for (const step of roleSteps) counts.set(step.role!, (counts.get(step.role!) ?? 0) + 1);
+    if (
+      (counts.get("execute") ?? 0) !== 1 ||
+      (counts.get("verify") ?? 0) !== 1 ||
+      (counts.get("plan") ?? 0) > 1
+    ) {
+      return { ok: false, reason: "ambiguous-role" };
+    }
+  }
 
   const steps: AgentWorkflowRunStep[] = [];
   for (const step of workflow.steps) {
@@ -293,6 +312,7 @@ export function prepareAgentWorkflowRun(input: {
       projectId: input.projectId,
       workflowId: workflow.id,
       workflowName: workflow.name,
+      ...(input.request?.trim() ? { request: input.request.trim().slice(0, 32_000) } : {}),
       retryLimit: workflow.verificationRetryLimit ?? 1,
       status: "queued",
       currentStepIndex: null,

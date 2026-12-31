@@ -1081,6 +1081,7 @@ const AgentWorkflowRunStartCommand = Schema.Struct({
   projectId: ProjectId,
   workflowId: TrimmedNonEmptyString,
   runId: TrimmedNonEmptyString,
+  request: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
   createdAt: IsoDateTime,
 });
 

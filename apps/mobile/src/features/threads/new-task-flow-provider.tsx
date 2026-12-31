@@ -202,6 +202,7 @@ type NewTaskFlowContextValue = {
       readonly currentCheckoutBranch?: string | null;
       readonly agentProfileId?: string;
       readonly agentInstructions?: string;
+      readonly agentWorkflowId?: string | null;
     },
   ) => QueuedThreadMessage | null;
   readonly setPrompt: (value: string) => void;
@@ -968,6 +969,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
         readonly currentCheckoutBranch?: string | null;
         readonly agentProfileId?: string;
         readonly agentInstructions?: string;
+        readonly agentWorkflowId?: string | null;
       },
     ): QueuedThreadMessage | null => {
       if (!selectedProject || !selectedProjectDraftKey) {
@@ -1000,6 +1002,10 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
       const projectCwd = usingPendingSnapshot
         ? editingPendingTask?.creation?.projectCwd
         : selectedProject.workspaceRoot;
+      const agentWorkflowId =
+        options?.agentWorkflowId !== undefined
+          ? options.agentWorkflowId
+          : editingPendingTask?.creation?.agentWorkflowId;
       return {
         environmentId: selectedProject.environmentId,
         threadId: ThreadId.make(metadata.threadId),
@@ -1046,6 +1052,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
                   options?.agentInstructions ?? editingPendingTask?.creation?.agentInstructions,
               }
             : {}),
+          ...(agentWorkflowId ? { agentWorkflowId } : {}),
           // The draft only carries the flag when the user touched it; fall
           // back to the resolved default (server settings) so queued tasks
           // drain with the same origin mode the composer displayed.

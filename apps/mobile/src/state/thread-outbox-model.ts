@@ -43,6 +43,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   agentProfileId: Schema.optional(Schema.String),
   agentInstructions: Schema.optional(Schema.String.check(Schema.isMaxLength(32_000))),
+  agentWorkflowId: Schema.optional(Schema.String),
   startFromOrigin: Schema.optional(Schema.Boolean),
 });
 
@@ -76,6 +77,7 @@ export interface QueuedThreadCreation {
   readonly worktreePath: string | null;
   readonly agentProfileId?: string;
   readonly agentInstructions?: string;
+  readonly agentWorkflowId?: string;
   readonly startFromOrigin?: boolean;
 }
 
@@ -286,14 +288,21 @@ export function shouldRetryThreadOutboxDelivery(error: unknown): boolean {
   return isTransportConnectionErrorMessage(errorMessage(error));
 }
 
-export type ThreadOutboxCommandStage = "settings-sync" | "start-turn";
-export type ThreadOutboxFailureAction = "retry" | "restore";
+export type ThreadOutboxCommandStage = "settings-sync" | "start-turn" | "workflow-start";
+export type ThreadOutboxFailureAction = "retry" | "restore" | "skip-workflow";
 
 export function resolveThreadOutboxFailureAction(input: {
   readonly stage: ThreadOutboxCommandStage;
   readonly error: unknown;
   readonly interrupted: boolean;
 }): ThreadOutboxFailureAction {
+  if (
+    input.stage === "workflow-start" &&
+    !input.interrupted &&
+    !shouldRetryThreadOutboxDelivery(input.error)
+  ) {
+    return "skip-workflow";
+  }
   if (
     input.stage === "settings-sync" ||
     input.interrupted ||

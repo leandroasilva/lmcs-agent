@@ -42,6 +42,28 @@ const isTerminal = (run: AgentWorkflowRun) =>
 const threadIdForStep = (runId: string, stepId: string) =>
   ThreadId.make(`workflow-run:${runId}:${stepId}`);
 
+export function buildAgentWorkflowStepPrompt(input: {
+  readonly task: string;
+  readonly request?: string | undefined;
+  readonly role?: AgentWorkflowRun["steps"][number]["role"];
+  readonly previousOutput?: string | undefined;
+  readonly priorFeedback?: string | undefined;
+  readonly executionOutput?: string | undefined;
+}): string {
+  const text = [
+    input.task,
+    input.request ? `User request:\n${input.request}` : undefined,
+    input.previousOutput ? `Result from the previous step:\n${input.previousOutput}` : undefined,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join("\n\n");
+  const verifyContext =
+    input.role === "verify"
+      ? `\n\nReturn exactly one JSON object: {"decision":"approved"} or {"decision":"changes-requested","feedback":"..."}.\nExecution result:\n${input.executionOutput ?? input.previousOutput ?? "No execution result was recorded."}`
+      : "";
+  return `${text}${input.priorFeedback ? `\n\nVerifier feedback:\n${input.priorFeedback}` : ""}${verifyContext}`;
+}
+
 const makeAgentWorkflowRunReactor = Effect.gen(function* () {
   const engine = yield* OrchestrationEngineService;
   const snapshots = yield* ProjectionSnapshotQuery;
@@ -176,13 +198,6 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
               )?.output
           : undefined;
       const executeOutput = run.steps.find((candidate) => candidate.role === "execute")?.output;
-      const verifyContext =
-        step.role === "verify"
-          ? `\n\nReturn exactly one JSON object: {"decision":"approved"} or {"decision":"changes-requested","feedback":"..."}.\nExecution result:\n${executeOutput ?? previousOutput ?? "No execution result was recorded."}`
-          : "";
-      const text = previousOutput
-        ? `${step.task}\n\nResult from the previous step:\n${previousOutput}`
-        : step.task;
       yield* engine.dispatch({
         type: "thread.turn.start",
         commandId: CommandId.make(
@@ -194,7 +209,14 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
             `workflow-run:${run.id}:${step.id}:${run.verificationRetries ?? 0}:message`,
           ),
           role: "user",
-          text: `${text}${priorFeedback ? `\n\nVerifier feedback:\n${priorFeedback}` : ""}${verifyContext}`,
+          text: buildAgentWorkflowStepPrompt({
+            task: step.task,
+            request: run.request,
+            role: step.role,
+            previousOutput,
+            priorFeedback,
+            executionOutput: executeOutput,
+          }),
           attachments: [],
         },
         modelSelection: modelSelection.value,
@@ -259,10 +281,9 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       );
       const at = yield* timestamp;
       const output = assistantMessage?.text.slice(0, 32_000);
-      const verification =
-        step.role === "verify" && output
-          ? parseAgentWorkflowVerification(output)?.decision
-          : undefined;
+      const verificationResult =
+        step.role === "verify" && output ? parseAgentWorkflowVerification(output) : undefined;
+      const verification = verificationResult?.decision;
       if (step.role === "verify" && verification === undefined) {
         yield* failStep(run, step.id, "The verifier did not return a valid approval decision.");
         return Option.none<AgentWorkflowRun>();
@@ -270,7 +291,11 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       const next = yield* transition(run, {
         type: "step.succeeded",
         stepId: step.id,
-        ...(output ? { output } : {}),
+        ...(verificationResult?.decision === "changes-requested"
+          ? { output: verificationResult.feedback }
+          : output
+            ? { output }
+            : {}),
         ...(verification ? { verification } : {}),
         at,
       });

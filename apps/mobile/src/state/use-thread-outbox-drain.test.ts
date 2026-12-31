@@ -93,6 +93,10 @@ vi.mock("./threads", () => ({
   threadEnvironment: {},
 }));
 
+vi.mock("./projects", () => ({
+  projectEnvironment: { startAgentWorkflowRun: {} },
+}));
+
 vi.mock("./use-atom-command", () => ({
   useAtomCommand: () => async () => undefined,
 }));
