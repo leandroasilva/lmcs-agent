@@ -8,7 +8,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
-import { ModelSelection } from "./orchestration.ts";
+import { ModelSelection } from "./model.ts";
 import type { AgentProfile, AgentWorkflow } from "./settings.ts";
 
 /** Durable workflow execution status, separate from the editable definition. */

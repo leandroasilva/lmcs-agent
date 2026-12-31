@@ -106,6 +106,7 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       if (step.modelSelection) return Option.some(step.modelSelection);
       const project = yield* snapshots.getProjectShellById(run.projectId);
       if (Option.isNone(project)) return Option.none();
+      if (step.modelSelection) return Option.some(step.modelSelection);
       if (step.providerInstanceId && step.model) {
         return Option.some({ instanceId: step.providerInstanceId, model: step.model });
       }
@@ -152,7 +153,9 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         return Option.none<AgentWorkflowRun>();
       }
       const thread = threadDetail.value.thread;
-      if (thread.latestTurn) {
+      const retryingExecute =
+        step.role === "execute" && (run.verificationRetries ?? 0) > 0 && step.status === "running";
+      if (thread.latestTurn && !retryingExecute) {
         if (thread.latestTurn.state === "completed" || thread.latestTurn.state === "error") {
           return yield* finishStepFromThread(run, index, thread);
         } else if (thread.latestTurn.state === "interrupted") {
@@ -181,10 +184,14 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         : step.task;
       yield* engine.dispatch({
         type: "thread.turn.start",
-        commandId: CommandId.make(`workflow-run:${run.id}:${step.id}:turn`),
+        commandId: CommandId.make(
+          `workflow-run:${run.id}:${step.id}:${run.verificationRetries ?? 0}:turn`,
+        ),
         threadId,
         message: {
-          messageId: MessageId.make(`workflow-run:${run.id}:${step.id}:message`),
+          messageId: MessageId.make(
+            `workflow-run:${run.id}:${step.id}:${run.verificationRetries ?? 0}:message`,
+          ),
           role: "user",
           text: `${text}${priorFeedback ? `\n\nVerifier feedback:\n${priorFeedback}` : ""}${verifyContext}`,
           attachments: [],
@@ -259,6 +266,10 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
               ? ("changes-requested" as const)
               : undefined
           : undefined;
+      if (step.role === "verify" && verification === undefined) {
+        yield* failStep(run, step.id, "The verifier did not return a valid approval decision.");
+        return Option.none<AgentWorkflowRun>();
+      }
       const next = yield* transition(run, {
         type: "step.succeeded",
         stepId: step.id,

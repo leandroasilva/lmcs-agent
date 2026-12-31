@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const ProviderOptionDescriptorType = Schema.Literals(["select", "boolean"]);
 export type ProviderOptionDescriptorType = typeof ProviderOptionDescriptorType.Type;
@@ -92,6 +93,38 @@ export const ProviderOptionSelections = Schema.Union([
   ProviderOptionSelectionsFromLegacyObject,
 ]);
 export type ProviderOptionSelections = typeof ProviderOptionSelections.Type;
+
+const ModelSelectionWire = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString,
+  options: Schema.optionalKey(ProviderOptionSelections),
+});
+const ModelSelectionSource = Schema.Struct({
+  provider: Schema.optional(Schema.Unknown),
+  instanceId: Schema.optional(Schema.Unknown),
+  model: Schema.Unknown,
+  options: Schema.optional(Schema.Unknown),
+});
+export const ModelSelection = ModelSelectionSource.pipe(
+  Schema.decodeTo(
+    ModelSelectionWire,
+    SchemaTransformation.transformEffect({
+      decode: (raw) =>
+        Effect.succeed({
+          instanceId: raw.instanceId ?? raw.provider,
+          model: raw.model,
+          ...(raw.options !== undefined ? { options: raw.options } : {}),
+        } as typeof ModelSelectionWire.Encoded),
+      encode: (value) =>
+        Effect.succeed({
+          instanceId: value.instanceId,
+          model: value.model,
+          ...(value.options !== undefined ? { options: value.options } : {}),
+        } as typeof ModelSelectionSource.Encoded),
+    }),
+  ),
+);
+export type ModelSelection = typeof ModelSelection.Type;
 
 function coerceLegacyOptionsObjectToArray(
   record: Record<string, unknown>,
