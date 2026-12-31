@@ -1397,6 +1397,7 @@ describe("thread outbox", () => {
         workspaceMode: "worktree",
         branch: "main",
         worktreePath: null,
+        agentWorkflowId: "planner-builder-reviewer",
         startFromOrigin: true,
       },
     } satisfies QueuedThreadMessage;
@@ -1507,5 +1508,19 @@ describe("thread outbox", () => {
         interrupted: false,
       }),
     ).toBe("restore");
+    expect(
+      resolveThreadOutboxFailureAction({
+        stage: "workflow-start",
+        error: deterministicFailure,
+        interrupted: false,
+      }),
+    ).toBe("skip-workflow");
+    expect(
+      resolveThreadOutboxFailureAction({
+        stage: "workflow-start",
+        error: new Error("Home is not connected."),
+        interrupted: false,
+      }),
+    ).toBe("retry");
   });
 });

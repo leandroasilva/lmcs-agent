@@ -6,6 +6,7 @@ import {
   ThreadId,
   type OrchestrationThread,
   applyAgentWorkflowRunEvent,
+  parseAgentWorkflowVerification,
   type OrchestrationEvent,
 } from "@lmcstools/core";
 import * as Cause from "effect/Cause";
@@ -40,6 +41,28 @@ const isTerminal = (run: AgentWorkflowRun) =>
 
 const threadIdForStep = (runId: string, stepId: string) =>
   ThreadId.make(`workflow-run:${runId}:${stepId}`);
+
+export function buildAgentWorkflowStepPrompt(input: {
+  readonly task: string;
+  readonly request?: string | undefined;
+  readonly role?: AgentWorkflowRun["steps"][number]["role"];
+  readonly previousOutput?: string | undefined;
+  readonly priorFeedback?: string | undefined;
+  readonly executionOutput?: string | undefined;
+}): string {
+  const text = [
+    input.task,
+    input.request ? `User request:\n${input.request}` : undefined,
+    input.previousOutput ? `Result from the previous step:\n${input.previousOutput}` : undefined,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join("\n\n");
+  const verifyContext =
+    input.role === "verify"
+      ? `\n\nReturn exactly one JSON object: {"decision":"approved"} or {"decision":"changes-requested","feedback":"..."}.\nExecution result:\n${input.executionOutput ?? input.previousOutput ?? "No execution result was recorded."}`
+      : "";
+  return `${text}${input.priorFeedback ? `\n\nVerifier feedback:\n${input.priorFeedback}` : ""}${verifyContext}`;
+}
 
 const makeAgentWorkflowRunReactor = Effect.gen(function* () {
   const engine = yield* OrchestrationEngineService;
@@ -103,8 +126,10 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
     Effect.gen(function* () {
       const step = run.steps[index];
       if (!step) return Option.none();
+      if (step.modelSelection) return Option.some(step.modelSelection);
       const project = yield* snapshots.getProjectShellById(run.projectId);
       if (Option.isNone(project)) return Option.none();
+      if (step.modelSelection) return Option.some(step.modelSelection);
       if (step.providerInstanceId && step.model) {
         return Option.some({ instanceId: step.providerInstanceId, model: step.model });
       }
@@ -151,7 +176,9 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         return Option.none<AgentWorkflowRun>();
       }
       const thread = threadDetail.value.thread;
-      if (thread.latestTurn) {
+      const retryingExecute =
+        step.role === "execute" && (run.verificationRetries ?? 0) > 0 && step.status === "running";
+      if (thread.latestTurn && !retryingExecute) {
         if (thread.latestTurn.state === "completed" || thread.latestTurn.state === "error") {
           return yield* finishStepFromThread(run, index, thread);
         } else if (thread.latestTurn.state === "interrupted") {
@@ -161,17 +188,35 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       }
 
       const previousOutput = index > 0 ? run.steps[index - 1]?.output : undefined;
-      const text = previousOutput
-        ? `${step.task}\n\nResult from the previous step:\n${previousOutput}`
-        : step.task;
+      const priorFeedback =
+        step.role === "execute"
+          ? [...run.steps]
+              .reverse()
+              .find(
+                (candidate) =>
+                  candidate.role === "verify" && candidate.verification === "changes-requested",
+              )?.output
+          : undefined;
+      const executeOutput = run.steps.find((candidate) => candidate.role === "execute")?.output;
       yield* engine.dispatch({
         type: "thread.turn.start",
-        commandId: CommandId.make(`workflow-run:${run.id}:${step.id}:turn`),
+        commandId: CommandId.make(
+          `workflow-run:${run.id}:${step.id}:${run.verificationRetries ?? 0}:turn`,
+        ),
         threadId,
         message: {
-          messageId: MessageId.make(`workflow-run:${run.id}:${step.id}:message`),
+          messageId: MessageId.make(
+            `workflow-run:${run.id}:${step.id}:${run.verificationRetries ?? 0}:message`,
+          ),
           role: "user",
-          text,
+          text: buildAgentWorkflowStepPrompt({
+            task: step.task,
+            request: run.request,
+            role: step.role,
+            previousOutput,
+            priorFeedback,
+            executionOutput: executeOutput,
+          }),
           attachments: [],
         },
         modelSelection: modelSelection.value,
@@ -203,7 +248,10 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         const started = yield* transition(run, {
           type: "step.started",
           stepId: step.id,
-          threadId: threadIdForStep(run.id, step.id),
+          threadId:
+            step.role === "execute" && step.threadId
+              ? ThreadId.make(step.threadId)
+              : threadIdForStep(run.id, `${step.id}:${run.verificationRetries ?? 0}`),
           at,
         });
         if (Option.isNone(started)) return Option.none<AgentWorkflowRun>();
@@ -232,10 +280,23 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         (message) => message.id === thread.latestTurn?.assistantMessageId,
       );
       const at = yield* timestamp;
+      const output = assistantMessage?.text.slice(0, 32_000);
+      const verificationResult =
+        step.role === "verify" && output ? parseAgentWorkflowVerification(output) : undefined;
+      const verification = verificationResult?.decision;
+      if (step.role === "verify" && verification === undefined) {
+        yield* failStep(run, step.id, "The verifier did not return a valid approval decision.");
+        return Option.none<AgentWorkflowRun>();
+      }
       const next = yield* transition(run, {
         type: "step.succeeded",
         stepId: step.id,
-        ...(assistantMessage ? { output: assistantMessage.text.slice(0, 32_000) } : {}),
+        ...(verificationResult?.decision === "changes-requested"
+          ? { output: verificationResult.feedback }
+          : output
+            ? { output }
+            : {}),
+        ...(verification ? { verification } : {}),
         at,
       });
       return next;

@@ -314,6 +314,8 @@ export function NewTaskDraftScreen(props: {
   const promptInputRef = useRef<ComposerEditorHandle>(null);
   const loadedBranchesProjectKeyRef = useRef<string | null>(null);
   const [isComposerFocused, setIsComposerFocused] = useState(false);
+  const [agentWorkflowChoice, setAgentWorkflowChoice] = useState("default");
+  const [isAgentWorkflowPickerOpen, setIsAgentWorkflowPickerOpen] = useState(false);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const wasFocusedBeforePreviewRef = useRef(false);
@@ -1276,10 +1278,20 @@ export function NewTaskDraftScreen(props: {
           createdAt: editingPendingTask.createdAt,
         }
       : makeTurnCommandMetadata();
+    const configuredAgentWorkflowId =
+      agentWorkflowChoice === "default"
+        ? selectedEnvironmentServerConfig?.settings.agentWorkflows.find(
+            (workflow) =>
+              workflow.id === selectedEnvironmentServerConfig.settings.defaultAgentWorkflowId,
+          )?.id
+        : selectedEnvironmentServerConfig?.settings.agentWorkflows.find(
+            (workflow) => workflow.id === agentWorkflowChoice,
+          )?.id;
     const message = flow.buildPendingTaskMessage(metadata, {
       // A task that waits in the outbox cannot know the checkout it will
       // drain against; one that sends now runs against the live one.
       currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
+      agentWorkflowId: configuredAgentWorkflowId ?? null,
     });
     if (!message) {
       return;
@@ -1464,6 +1476,18 @@ export function NewTaskDraftScreen(props: {
     void KeyboardController.dismiss({ animated: true });
     navigation.dispatch(StackActions.push(routeName));
   };
+  const agentWorkflows = selectedEnvironmentServerConfig?.settings.agentWorkflows ?? [];
+  const selectedWorkflowId =
+    agentWorkflowChoice === "default"
+      ? selectedEnvironmentServerConfig?.settings.defaultAgentWorkflowId
+      : agentWorkflowChoice || undefined;
+  const selectedWorkflow = agentWorkflows.find((workflow) => workflow.id === selectedWorkflowId);
+  const selectedWorkflowLabel =
+    agentWorkflowChoice === "default"
+      ? selectedWorkflow
+        ? t("settings.threads.agentTeam", { name: selectedWorkflow.name })
+        : t("settings.threads.defaultAgentTeam")
+      : (selectedWorkflow?.name ?? t("settings.threads.noAgentTeam"));
 
   const hero = (
     <View className="items-center gap-6 px-6" testID="new-task-hero">
@@ -1511,6 +1535,42 @@ export function NewTaskDraftScreen(props: {
         showChevron={flow.environments.length > 1}
         static={flow.environments.length <= 1}
       />
+      {agentWorkflows.length > 0 ? (
+        <View className="w-full items-center">
+          <ComposerInlineControl
+            accessibilityLabel={selectedWorkflowLabel}
+            chevronDirection="down"
+            disabled={isComposerInteractionLocked || voiceInput.isBusy}
+            icon="person.crop.circle"
+            label={selectedWorkflowLabel}
+            maxWidth={280}
+            onPress={() => setIsAgentWorkflowPickerOpen((open) => !open)}
+            showChevron
+          />
+          {isAgentWorkflowPickerOpen ? (
+            <View className="w-full max-w-[320px] rounded-xl border border-border bg-surface p-1">
+              {[
+                { id: "default", name: t("settings.threads.defaultTeamOption") },
+                { id: "", name: t("settings.threads.noTeamOption") },
+                ...agentWorkflows,
+              ].map((workflow) => (
+                <Pressable
+                  key={workflow.id || "none"}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: agentWorkflowChoice === workflow.id }}
+                  className="rounded-lg px-3 py-2.5 active:bg-subtle"
+                  onPress={() => {
+                    setAgentWorkflowChoice(workflow.id);
+                    setIsAgentWorkflowPickerOpen(false);
+                  }}
+                >
+                  <Text className="text-sm text-foreground">{workflow.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
   const heroViewport = (

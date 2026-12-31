@@ -355,6 +355,7 @@ import { requestOlderThreadTurns, threadHasOlderTurns } from "@lmcstools/client/
 import { resolveProviderSkillsForCwd } from "@lmcstools/client/providerSkills";
 import { vcsEnvironment } from "../../../state/vcs";
 import { sourceControlEnvironment } from "../../../state/sourceControl";
+import { projectEnvironment } from "../../../state/projects";
 import { useProjectClone } from "../../../state/projectClones";
 import { projectCloneDisplayName, projectCloneProgressSummary } from "@lmcstools/core";
 import { useEnvironments, usePrimaryEnvironment } from "../../../state/environments";
@@ -1538,6 +1539,9 @@ export default function ChatView(props: ChatViewProps) {
   const startThreadTurn = useAtomCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
+  const startAgentWorkflowRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
+    reportFailure: false,
+  });
   const createAttachmentAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,
@@ -1618,6 +1622,7 @@ export default function ChatView(props: ChatViewProps) {
   }, [routeKind, routeThreadRef, routeThreadState]);
   const markThreadVisited = useUiStateStore((store) => store.markThreadVisited);
   const settings = useEnvironmentSettings(environmentId);
+  const [draftAgentWorkflowChoice, setDraftAgentWorkflowChoice] = useState("default");
   const setStickyComposerModelSelection = useComposerDraftStore(
     (store) => store.setStickyModelSelection,
   );
@@ -8602,6 +8607,27 @@ export default function ChatView(props: ChatViewProps) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        const workflowId =
+          draftAgentWorkflowChoice === "default"
+            ? settings.defaultAgentWorkflowId
+            : draftAgentWorkflowChoice || null;
+        if (isLocalDraftThread && activeProject && workflowId) {
+          const workflowStart = await startAgentWorkflowRun({
+            environmentId,
+            input: {
+              projectId: activeProject.id,
+              workflowId,
+              runId: `chat-${threadIdForSend}`,
+              request: trimmed.slice(0, 32_000),
+            },
+          });
+          if (workflowStart._tag === "Failure") {
+            setThreadError(
+              threadIdForSend,
+              "The chat started, but its default agent team could not be started.",
+            );
+          }
+        }
         // The turn is under way and will spend quota, so that thread's limits
         // snapshot is stale. Uploads may have outlasted a navigation, so only
         // the sending thread's panel clears.
@@ -10216,6 +10242,25 @@ export default function ChatView(props: ChatViewProps) {
                         />
                       </div>
                     </div>
+                  ) : null}
+                  {isDraftHeroState && settings.agentWorkflows.length > 0 ? (
+                    <label className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
+                      Agent team
+                      <select
+                        aria-label="Agent team for this chat"
+                        className="h-8 max-w-48 rounded-md border border-input bg-background px-2 text-xs"
+                        value={draftAgentWorkflowChoice}
+                        onChange={(event) => setDraftAgentWorkflowChoice(event.target.value)}
+                      >
+                        <option value="default">Default team</option>
+                        <option value="">No team</option>
+                        {settings.agentWorkflows.map((workflow) => (
+                          <option key={workflow.id} value={workflow.id}>
+                            {workflow.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   ) : null}
                   <div
                     className="relative"

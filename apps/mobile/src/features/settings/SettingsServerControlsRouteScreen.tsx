@@ -29,6 +29,8 @@ import { SettingsSection } from "./components/SettingsSection";
 import { SettingsControlRow } from "./components/SettingsControlRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsProjectOverridesSection } from "./components/SettingsProjectOverridesSection";
+import { AgentWorkflowMobileSettings } from "./AgentWorkflowMobileSettings";
+import { AgentWorkflowRunsMobile } from "./AgentWorkflowRunsMobile";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import {
   planMobileScopedSettingsClear,
@@ -425,6 +427,46 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                     />
                   </SettingsSection>
+                  {!projectSelected && targets.length === 1 ? (
+                    <>
+                      <SettingsSection title={t("settings.serverControls.agentWorkflows")}>
+                        <ChoiceRow
+                          label={t("settings.serverControls.noAutomaticAgentTeam")}
+                          description={t("settings.serverControls.noAutomaticAgentTeamDescription")}
+                          selected={!reference.settings.defaultAgentWorkflowId}
+                          separated={false}
+                          disabled={disabled}
+                          onPress={() => write({ defaultAgentWorkflowId: null })}
+                        />
+                        {reference.settings.agentWorkflows.map((workflow) => (
+                          <ChoiceRow
+                            key={workflow.id}
+                            label={workflow.name}
+                            description={
+                              workflow.description ||
+                              t("settings.serverControls.defaultAgentTeamDescription")
+                            }
+                            selected={reference.settings.defaultAgentWorkflowId === workflow.id}
+                            separated
+                            disabled={disabled}
+                            onPress={() => write({ defaultAgentWorkflowId: workflow.id })}
+                          />
+                        ))}
+                      </SettingsSection>
+                      <AgentWorkflowMobileSettings
+                        settings={reference.settings}
+                        providers={targets[0]!.environment.serverConfig.providers}
+                        disabled={disabled}
+                        onUpdate={write}
+                      />
+                    </>
+                  ) : null}
+                  {projectSelected && targets.length === 1 && targets[0]!.projectId ? (
+                    <AgentWorkflowRunsMobile
+                      environmentId={targets[0]!.environment.environmentId}
+                      projectId={targets[0]!.projectId!}
+                    />
+                  ) : null}
                 </>
               ) : null}
 

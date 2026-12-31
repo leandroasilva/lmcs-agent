@@ -14,6 +14,7 @@ import { AsyncResult } from "effect/unstable/reactivity";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 
+import { translateDynamic } from "../i18n";
 import { createDebugLogger } from "../lib/debugLog";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { buildProjectThreadStartTurnInput } from "../lib/projectThreadStartTurn";
@@ -34,6 +35,7 @@ import {
   recordPendingThreadCreationOutcome,
 } from "./pending-thread-creation";
 import { serverEnvironment } from "./server";
+import { projectEnvironment } from "./projects";
 import {
   confirmThreadOutboxMessageQueued,
   threadOutboxManager,
@@ -628,6 +630,9 @@ async function preserveUploadedAttachmentsForEditor(
 
 export function useThreadOutboxDrain(): void {
   const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const startAgentWorkflowRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
+    reportFailure: false,
+  });
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -746,7 +751,7 @@ export function useThreadOutboxDrain(): void {
     const reportFailure = (
       commandResult: AtomCommandResult<unknown, unknown>,
       stage: ThreadOutboxCommandStage,
-    ): { readonly action: "retry" | "restore"; readonly message: string } | null => {
+    ): { readonly action: ThreadOutboxFailureAction; readonly message: string } | null => {
       if (!AsyncResult.isFailure(commandResult)) {
         return null;
       }
@@ -1048,6 +1053,45 @@ export function useThreadOutboxDrain(): void {
       if (failure?.action === "restore") {
         return restoreQueuedMessage(persistedMessage, failure.message);
       }
+      if (creation.agentWorkflowId) {
+        const workflowResult = await startAgentWorkflowRun({
+          environmentId: queuedMessage.environmentId,
+          input: {
+            projectId: creation.projectId,
+            workflowId: creation.agentWorkflowId,
+            runId: `chat-${queuedMessage.threadId}`,
+            request: queuedMessage.text.trim().slice(0, 32_000),
+          },
+        });
+        const workflowFailure = reportFailure(workflowResult, "workflow-start");
+        if (workflowFailure?.action === "retry") return false;
+        if (
+          (workflowFailure?.action === "skip-workflow" || workflowFailure?.action === "restore") &&
+          persistedMessage.creation?.agentWorkflowId
+        ) {
+          const { agentWorkflowId: _failedWorkflowId, ...creationWithoutWorkflow } =
+            persistedMessage.creation;
+          const messageWithoutWorkflow = {
+            ...persistedMessage,
+            creation: creationWithoutWorkflow,
+          };
+          if (!(await updateThreadOutboxMessage(messageWithoutWorkflow, deliveryRevision))) {
+            return false;
+          }
+          persistedMessage = messageWithoutWorkflow;
+          deliveryRevision = threadOutboxRevision(persistedMessage.messageId);
+          Alert.alert(
+            translateDynamic(
+              "settings.serverControls.workflowStartFailedTitle",
+              "Agent team could not start",
+            ),
+            translateDynamic(
+              "settings.serverControls.workflowStartFailedBody",
+              "The task started, but its agent team could not be started. You can try the team again from Settings.",
+            ),
+          );
+        }
+      }
       // Recorded before the queue entry goes so the thread screen never sees a
       // gap between the queued creation and the server's shell.
       recordPendingThreadCreationOutcome({ kind: "delivered", message: persistedMessage });
@@ -1065,7 +1109,13 @@ export function useThreadOutboxDrain(): void {
       }
       return outcome === "removed";
     },
-    [makeDeliveryHelpers, restoreQueuedMessage, startTurn],
+    [
+      makeDeliveryHelpers,
+      restoreQueuedMessage,
+      startAgentWorkflowRun,
+      startTurn,
+      updateThreadOutboxMessage,
+    ],
   );
 
   // A creation outcome bridges setup until the server's shell has a turn.
