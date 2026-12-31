@@ -1210,6 +1210,9 @@ export const AgentWorkspace = Schema.Struct({
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
   description: TrimmedString.check(Schema.isMaxLength(500)),
+  defaultWorkflowId: Schema.optionalKey(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
 });
 export type AgentWorkspace = typeof AgentWorkspace.Type;
 

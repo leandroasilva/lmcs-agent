@@ -71,6 +71,32 @@ export type AgentWorkflowStepLaunchability =
         | "agent-archived";
     };
 
+/** Resolve a workspace default without returning deleted or foreign-workspace workflows. */
+export function resolveDefaultAgentWorkflowId(input: {
+  readonly agentWorkspaces: ReadonlyArray<{
+    readonly id: string;
+    readonly defaultWorkflowId?: string | null;
+  }>;
+  readonly agentWorkflows: ReadonlyArray<AgentWorkflow>;
+  readonly defaultAgentWorkflowId?: string | null;
+  readonly workspaceId?: string | undefined;
+}): string | undefined {
+  const workspaceDefault = input.workspaceId
+    ? input.agentWorkspaces.find((workspace) => workspace.id === input.workspaceId)
+        ?.defaultWorkflowId
+    : undefined;
+  const workspaceWorkflow = input.agentWorkflows.find(
+    (workflow) => workflow.id === workspaceDefault && workflow.workspaceId === input.workspaceId,
+  );
+  if (workspaceWorkflow) return workspaceWorkflow.id;
+  const globalWorkflow = input.agentWorkflows.find(
+    (workflow) =>
+      workflow.id === input.defaultAgentWorkflowId &&
+      (!input.workspaceId || !workflow.workspaceId || workflow.workspaceId === input.workspaceId),
+  );
+  return globalWorkflow?.id;
+}
+
 /** Shared manual-launch guard for the web and mobile workflow surfaces. */
 export function resolveAgentWorkflowStepLaunchability(input: {
   readonly workflow: AgentWorkflow;

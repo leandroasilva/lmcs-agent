@@ -92,6 +92,14 @@ export function AgentWorkflowSettingsPanel() {
   const [runMessage, setRunMessage] = useState("");
   const [runs, setRuns] = useState<ReadonlyArray<AgentWorkflowRunSummary>>([]);
   const [runsLoading, setRunsLoading] = useState(false);
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [workspaceName, setWorkspaceName] = useState("");
+  const agentProfiles = settings.agentProfiles.filter(
+    (profile) => !workspaceId || profile.workspaceId === workspaceId,
+  );
+  const agentWorkflows = settings.agentWorkflows.filter(
+    (workflow) => !workspaceId || workflow.workspaceId === workspaceId,
+  );
   const receiveRun = useCallback(
     (run: AgentWorkflowRunSummary) =>
       setRuns((current) => mergeAgentWorkflowRunSummaries(current, [run])),
@@ -120,6 +128,75 @@ export function AgentWorkflowSettingsPanel() {
   return (
     <SettingsSection title="Agent workflows">
       <label className="grid gap-1 border-b border-border/50 px-4 py-3 text-xs text-muted-foreground">
+        Agent workspace
+        <select
+          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          value={workspaceId}
+          onChange={(event) => setWorkspaceId(event.target.value)}
+        >
+          <option value="">All workspaces</option>
+          {settings.agentWorkspaces.map((workspace) => (
+            <option key={workspace.id} value={workspace.id}>
+              {workspace.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex gap-2 border-b border-border/50 px-4 py-3">
+        <Input
+          aria-label="New agent workspace"
+          value={workspaceName}
+          onChange={(event) => setWorkspaceName(event.target.value)}
+          placeholder="Workspace name"
+        />
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!workspaceName.trim()}
+          onClick={() => {
+            const id = `agent-workspace-${Date.now().toString(36)}`;
+            void updateSettings({
+              agentWorkspaces: [
+                ...settings.agentWorkspaces,
+                { id, name: workspaceName.trim(), description: "" },
+              ],
+            });
+            setWorkspaceId(id);
+            setWorkspaceName("");
+          }}
+        >
+          Add workspace
+        </Button>
+      </div>
+      {workspaceId ? (
+        <label className="grid gap-1 border-b border-border/50 px-4 py-3 text-xs text-muted-foreground">
+          Default team in this workspace
+          <select
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            value={
+              settings.agentWorkspaces.find((workspace) => workspace.id === workspaceId)
+                ?.defaultWorkflowId ?? ""
+            }
+            onChange={(event) =>
+              void updateSettings({
+                agentWorkspaces: settings.agentWorkspaces.map((workspace) =>
+                  workspace.id === workspaceId
+                    ? { ...workspace, defaultWorkflowId: event.target.value || null }
+                    : workspace,
+                ),
+              })
+            }
+          >
+            <option value="">Use global default</option>
+            {agentWorkflows.map((workflow) => (
+              <option key={workflow.id} value={workflow.id}>
+                {workflow.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      <label className="grid gap-1 border-b border-border/50 px-4 py-3 text-xs text-muted-foreground">
         Default team for new chats
         <select
           className="h-9 rounded-md border border-input bg-background px-2 text-sm"
@@ -129,7 +206,7 @@ export function AgentWorkflowSettingsPanel() {
           }
         >
           <option value="">No automatic team</option>
-          {settings.agentWorkflows.map((workflow) => (
+          {agentWorkflows.map((workflow) => (
             <option key={workflow.id} value={workflow.id}>
               {workflow.name}
             </option>
@@ -149,7 +226,7 @@ export function AgentWorkflowSettingsPanel() {
           <Button
             size="xs"
             variant="outline"
-            disabled={settings.agentProfiles.length >= 100}
+            disabled={agentProfiles.length >= 100}
             onClick={() => {
               const id = `agent-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
               void updateSettings({
@@ -160,6 +237,7 @@ export function AgentWorkflowSettingsPanel() {
                     name: "New agent",
                     description: "",
                     instructions: "Follow the assigned role and report your result clearly.",
+                    ...(workspaceId ? { workspaceId } : {}),
                   },
                 ],
               });
@@ -173,7 +251,7 @@ export function AgentWorkflowSettingsPanel() {
             Create an agent profile before adding a workflow.
           </p>
         ) : null}
-        {settings.agentProfiles.map((profile) => (
+        {agentProfiles.map((profile) => (
           <div key={profile.id} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Input
               aria-label={`${profile.name} profile name`}
@@ -377,10 +455,12 @@ export function AgentWorkflowSettingsPanel() {
         <Button
           size="xs"
           variant="outline"
-          disabled={settings.agentProfiles.length === 0 || settings.agentWorkflows.length >= 100}
+          disabled={agentProfiles.length === 0 || agentWorkflows.length >= 100}
           onClick={() => {
             const id = `workflow-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-            const agentProfileId = settings.agentProfiles[0]!.id;
+            const firstProfile = agentProfiles[0];
+            if (!firstProfile) return;
+            const agentProfileId = firstProfile.id;
             void updateSettings({
               agentWorkflows: [
                 ...settings.agentWorkflows,
@@ -390,6 +470,7 @@ export function AgentWorkflowSettingsPanel() {
                   description: "",
                   trigger: "manual",
                   enabled: true,
+                  ...(workspaceId ? { workspaceId } : {}),
                   verificationRetryLimit: 1,
                   steps: [
                     {
@@ -422,10 +503,10 @@ export function AgentWorkflowSettingsPanel() {
           Create agent team
         </Button>
       </div>
-      {settings.agentWorkflows.length === 0 ? (
+      {agentWorkflows.length === 0 ? (
         <p className="px-4 py-3 text-sm text-muted-foreground">No workflows configured.</p>
       ) : null}
-      {settings.agentWorkflows.map((workflow) => (
+      {agentWorkflows.map((workflow) => (
         <div key={workflow.id} className="space-y-3 border-t border-border/50 px-4 py-3">
           {workflowRoleError(workflow) ? (
             <p className="text-xs text-destructive">{workflowRoleError(workflow)}</p>
@@ -448,6 +529,11 @@ export function AgentWorkflowSettingsPanel() {
               onClick={() =>
                 void updateSettings({
                   agentWorkflows: settings.agentWorkflows.filter((item) => item.id !== workflow.id),
+                  agentWorkspaces: settings.agentWorkspaces.map((workspace) =>
+                    workspace.defaultWorkflowId === workflow.id
+                      ? { ...workspace, defaultWorkflowId: null }
+                      : workspace,
+                  ),
                 })
               }
             >
@@ -669,7 +755,7 @@ export function AgentWorkflowSettingsPanel() {
                   })
                 }
               >
-                {settings.agentProfiles.map((profile) => (
+                {agentProfiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>
                     {profile.name}
                   </option>
