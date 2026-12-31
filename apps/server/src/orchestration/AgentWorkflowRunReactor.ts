@@ -6,6 +6,7 @@ import {
   ThreadId,
   type OrchestrationThread,
   applyAgentWorkflowRunEvent,
+  parseAgentWorkflowVerification,
   type OrchestrationEvent,
 } from "@lmcstools/core";
 import * as Cause from "effect/Cause";
@@ -259,12 +260,8 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       const at = yield* timestamp;
       const output = assistantMessage?.text.slice(0, 32_000);
       const verification =
-        step.role === "verify"
-          ? output && /"decision"\s*:\s*"approved"/i.test(output)
-            ? ("approved" as const)
-            : output && /"decision"\s*:\s*"changes-requested"/i.test(output)
-              ? ("changes-requested" as const)
-              : undefined
+        step.role === "verify" && output
+          ? parseAgentWorkflowVerification(output)?.decision
           : undefined;
       if (step.role === "verify" && verification === undefined) {
         yield* failStep(run, step.id, "The verifier did not return a valid approval decision.");

@@ -233,6 +233,28 @@ export type AgentWorkflowRunPreparation =
       readonly stepId?: string;
     };
 
+/** Accept only a complete JSON decision object from a verifier response. */
+export function parseAgentWorkflowVerification(
+  output: string,
+): { readonly decision: "approved" | "changes-requested"; readonly feedback?: string } | undefined {
+  try {
+    const value: unknown = JSON.parse(output.trim());
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    const record = value as Record<string, unknown>;
+    if (record.decision === "approved") return { decision: "approved" };
+    if (
+      record.decision === "changes-requested" &&
+      typeof record.feedback === "string" &&
+      record.feedback.trim()
+    ) {
+      return { decision: "changes-requested", feedback: record.feedback.trim() };
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Snapshot an enabled workflow into a queued run using the selected profiles. */
 export function prepareAgentWorkflowRun(input: {
   readonly id: string;

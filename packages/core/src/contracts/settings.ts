@@ -1272,6 +1272,9 @@ export const ServerSettings = Schema.Struct({
   ),
   agentProfiles: Schema.Array(AgentProfile).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   agentWorkflows: Schema.Array(AgentWorkflow).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  defaultAgentWorkflowId: Schema.optionalKey(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
@@ -1656,6 +1659,9 @@ export const ServerSettingsPatch = Schema.Struct({
   agentWorkspaces: Schema.optionalKey(Schema.Array(AgentWorkspace)),
   agentProfiles: Schema.optionalKey(Schema.Array(AgentProfile)),
   agentWorkflows: Schema.optionalKey(Schema.Array(AgentWorkflow)),
+  defaultAgentWorkflowId: Schema.optionalKey(
+    Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  ),
   worktreeCleanup: Schema.optionalKey(
     Schema.NullOr(
       Schema.Union([

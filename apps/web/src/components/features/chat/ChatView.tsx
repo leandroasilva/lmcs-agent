@@ -355,6 +355,7 @@ import { requestOlderThreadTurns, threadHasOlderTurns } from "@lmcstools/client/
 import { resolveProviderSkillsForCwd } from "@lmcstools/client/providerSkills";
 import { vcsEnvironment } from "../../../state/vcs";
 import { sourceControlEnvironment } from "../../../state/sourceControl";
+import { projectEnvironment } from "../../../state/projects";
 import { useProjectClone } from "../../../state/projectClones";
 import { projectCloneDisplayName, projectCloneProgressSummary } from "@lmcstools/core";
 import { useEnvironments, usePrimaryEnvironment } from "../../../state/environments";
@@ -1536,6 +1537,9 @@ export default function ChatView(props: ChatViewProps) {
     reportFailure: false,
   });
   const startThreadTurn = useAtomCommand(threadEnvironment.startTurn, {
+    reportFailure: false,
+  });
+  const startAgentWorkflowRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
     reportFailure: false,
   });
   const createAttachmentAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
@@ -8602,6 +8606,22 @@ export default function ChatView(props: ChatViewProps) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (isLocalDraftThread && activeProject && settings.defaultAgentWorkflowId) {
+          const workflowStart = await startAgentWorkflowRun({
+            environmentId,
+            input: {
+              projectId: activeProject.id,
+              workflowId: settings.defaultAgentWorkflowId,
+              runId: `chat-${threadIdForSend}`,
+            },
+          });
+          if (workflowStart._tag === "Failure") {
+            setThreadError(
+              threadIdForSend,
+              "The chat started, but its default agent team could not be started.",
+            );
+          }
+        }
         // The turn is under way and will spend quota, so that thread's limits
         // snapshot is stale. Uploads may have outlasted a navigation, so only
         // the sending thread's panel clears.

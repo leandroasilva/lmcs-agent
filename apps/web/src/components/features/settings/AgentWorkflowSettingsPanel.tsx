@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { AsyncResult } from "effect/unstable/reactivity";
 import { useAtomValue } from "@effect/atom-react";
+import { useSettingsScope } from "./SettingsScopeContext";
 
 function updateStep(
   workflow: AgentWorkflow,
@@ -44,6 +45,7 @@ function WorkflowRunEvents({
 
 export function AgentWorkflowSettingsPanel() {
   const settings = useScopedSettings();
+  const { environment } = useSettingsScope();
   const updateSettings = useUpdateScopedSettings();
   const projects = useProjects();
   const startWorkflow = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
@@ -93,6 +95,23 @@ export function AgentWorkflowSettingsPanel() {
   }, [refreshRuns]);
   return (
     <SettingsSection title="Agent workflows">
+      <label className="grid gap-1 border-b border-border/50 px-4 py-3 text-xs text-muted-foreground">
+        Default team for new chats
+        <select
+          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+          value={settings.defaultAgentWorkflowId ?? ""}
+          onChange={(event) =>
+            void updateSettings({ defaultAgentWorkflowId: event.target.value || null })
+          }
+        >
+          <option value="">No automatic team</option>
+          {settings.agentWorkflows.map((workflow) => (
+            <option key={workflow.id} value={workflow.id}>
+              {workflow.name}
+            </option>
+          ))}
+        </select>
+      </label>
       {selectedEnvironmentId && selectedProjectId ? (
         <WorkflowRunEvents
           environmentId={selectedEnvironmentId}
@@ -143,10 +162,10 @@ export function AgentWorkflowSettingsPanel() {
                 })
               }
             />
-            <Input
+            <select
               aria-label={`${profile.name} provider instance`}
-              value={profile.providerInstanceId ?? ""}
-              placeholder="Provider instance"
+              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              value={profile.modelSelection?.instanceId ?? profile.providerInstanceId ?? ""}
               onChange={(event) =>
                 void updateSettings({
                   agentProfiles: settings.agentProfiles.map((item) => {
@@ -154,25 +173,39 @@ export function AgentWorkflowSettingsPanel() {
                     const value = event.target.value.trim();
                     const { providerInstanceId: _previous, ...rest } = item;
                     if (!value) {
-                      const { modelSelection: _selection, ...withoutSelection } = rest;
-                      return withoutSelection;
+                      return rest;
                     }
                     const instanceId = ProviderInstanceId.make(value);
                     return {
                       ...rest,
                       providerInstanceId: instanceId,
-                      ...(item.modelSelection
-                        ? { modelSelection: { ...item.modelSelection, instanceId } }
+                      ...((item.modelSelection?.model ?? item.model)
+                        ? {
+                            modelSelection: {
+                              instanceId,
+                              model: item.modelSelection?.model ?? item.model!,
+                              ...(item.modelSelection?.options
+                                ? { options: item.modelSelection.options }
+                                : {}),
+                            },
+                          }
                         : {}),
                     };
                   }),
                 })
               }
-            />
+            >
+              <option value="">Choose provider instance…</option>
+              {Object.keys(settings.providerInstances).map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
             <Input
               aria-label={`${profile.name} model`}
+              list={`${profile.id}-models`}
               value={profile.modelSelection?.model ?? profile.model ?? ""}
-              placeholder="Model"
               onChange={(event) =>
                 void updateSettings({
                   agentProfiles: settings.agentProfiles.map((item) =>
@@ -202,6 +235,88 @@ export function AgentWorkflowSettingsPanel() {
                 })
               }
             />
+            <datalist id={`${profile.id}-models`}>
+              {(
+                environment?.serverConfig?.providers.find(
+                  (provider) => provider.instanceId === profile.providerInstanceId,
+                )?.models ?? []
+              ).map((model) => (
+                <option key={model.slug} value={model.slug}>
+                  {model.name ?? model.slug}
+                </option>
+              ))}
+            </datalist>
+            {(
+              environment?.serverConfig?.providers
+                .find((provider) => provider.instanceId === profile.providerInstanceId)
+                ?.models.find(
+                  (model) => model.slug === (profile.modelSelection?.model ?? profile.model),
+                )?.capabilities?.optionDescriptors ?? []
+            ).map((descriptor) => {
+              const selected = profile.modelSelection?.options?.find(
+                (option) => option.id === descriptor.id,
+              )?.value;
+              const setOption = (value: string | boolean) => {
+                if (
+                  !profile.providerInstanceId ||
+                  !(profile.modelSelection?.model ?? profile.model)
+                )
+                  return;
+                void updateSettings({
+                  agentProfiles: settings.agentProfiles.map((item) =>
+                    item.id !== profile.id
+                      ? item
+                      : {
+                          ...item,
+                          modelSelection: {
+                            instanceId: item.providerInstanceId!,
+                            model: item.modelSelection?.model ?? item.model!,
+                            options: [
+                              ...(item.modelSelection?.options ?? []).filter(
+                                (option) => option.id !== descriptor.id,
+                              ),
+                              { id: descriptor.id, value },
+                            ],
+                          },
+                        },
+                  ),
+                });
+              };
+              return descriptor.type === "select" ? (
+                <label key={descriptor.id} className="grid gap-1 text-xs text-muted-foreground">
+                  {descriptor.label}
+                  <select
+                    aria-label={`${profile.name} ${descriptor.label}`}
+                    className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                    value={
+                      typeof selected === "string" ? selected : (descriptor.currentValue ?? "")
+                    }
+                    onChange={(event) => setOption(event.target.value)}
+                  >
+                    {descriptor.options.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <label
+                  key={descriptor.id}
+                  className="flex items-center gap-2 text-xs text-muted-foreground"
+                >
+                  <input
+                    aria-label={`${profile.name} ${descriptor.label}`}
+                    type="checkbox"
+                    checked={
+                      typeof selected === "boolean" ? selected : descriptor.currentValue === true
+                    }
+                    onChange={(event) => setOption(event.target.checked)}
+                  />
+                  {descriptor.label}
+                </label>
+              );
+            })}
             <textarea
               aria-label={`${profile.name} instructions`}
               className="min-h-20 rounded-md border border-input bg-background px-3 py-2 text-sm"
