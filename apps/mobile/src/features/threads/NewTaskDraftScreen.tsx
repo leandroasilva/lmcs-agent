@@ -1280,19 +1280,23 @@ export function NewTaskDraftScreen(props: {
           createdAt: editingPendingTask.createdAt,
         }
       : makeTurnCommandMetadata();
+    const projectAgentSettings =
+      selectedEnvironmentServerConfig?.settings.projectSettingsOverrides[selectedProject.id];
     const configuredAgentWorkflowId =
       agentWorkflowChoice === "default"
-        ? selectedEnvironmentServerConfig?.settings.agentWorkflows.find(
+        ? (
+            projectAgentSettings?.agentWorkflows ??
+            selectedEnvironmentServerConfig?.settings.agentWorkflows
+          )?.find(
             (workflow) =>
               workflow.id ===
-              resolveDefaultAgentWorkflowId({
-                ...selectedEnvironmentServerConfig.settings,
-                workspaceId: agentWorkspaceChoice,
-              }),
+              (projectAgentSettings?.defaultAgentWorkflowId ??
+                selectedEnvironmentServerConfig?.settings.defaultAgentWorkflowId),
           )?.id
-        : selectedEnvironmentServerConfig?.settings.agentWorkflows.find(
-            (workflow) => workflow.id === agentWorkflowChoice,
-          )?.id;
+        : (
+            projectAgentSettings?.agentWorkflows ??
+            selectedEnvironmentServerConfig?.settings.agentWorkflows
+          )?.find((workflow) => workflow.id === agentWorkflowChoice)?.id;
     const message = flow.buildPendingTaskMessage(metadata, {
       // A task that waits in the outbox cannot know the checkout it will
       // drain against; one that sends now runs against the live one.
@@ -1482,17 +1486,17 @@ export function NewTaskDraftScreen(props: {
     void KeyboardController.dismiss({ animated: true });
     navigation.dispatch(StackActions.push(routeName));
   };
-  const agentWorkflows = selectedEnvironmentServerConfig?.settings.agentWorkflows ?? [];
-  const availableAgentWorkflows = agentWorkspaceChoice
-    ? agentWorkflows.filter((workflow) => workflow.workspaceId === agentWorkspaceChoice)
-    : agentWorkflows;
+  const projectAgentSettings =
+    selectedEnvironmentServerConfig?.settings.projectSettingsOverrides[selectedProject.id];
+  const agentWorkflows =
+    projectAgentSettings?.agentWorkflows ??
+    selectedEnvironmentServerConfig?.settings.agentWorkflows ??
+    [];
   const selectedWorkflowId =
     agentWorkflowChoice === "default"
       ? selectedEnvironmentServerConfig
-        ? resolveDefaultAgentWorkflowId({
-            ...selectedEnvironmentServerConfig.settings,
-            workspaceId: agentWorkspaceChoice,
-          })
+        ? (projectAgentSettings?.defaultAgentWorkflowId ??
+          selectedEnvironmentServerConfig.settings.defaultAgentWorkflowId)
         : undefined
       : agentWorkflowChoice || undefined;
   const selectedWorkflow = agentWorkflows.find((workflow) => workflow.id === selectedWorkflowId);
@@ -1551,21 +1555,6 @@ export function NewTaskDraftScreen(props: {
       />
       {agentWorkflows.length > 0 ? (
         <View className="w-full items-center">
-          {selectedEnvironmentServerConfig?.settings.agentWorkspaces.length ? (
-            <View className="flex-row gap-2">
-              {selectedEnvironmentServerConfig.settings.agentWorkspaces.map((workspace) => (
-                <Pressable
-                  key={workspace.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: agentWorkspaceChoice === workspace.id }}
-                  onPress={() => setAgentWorkspaceChoice(workspace.id)}
-                  className="rounded-full bg-subtle px-3 py-2"
-                >
-                  <Text className="text-xs text-foreground">{workspace.name}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
           <ComposerInlineControl
             accessibilityLabel={selectedWorkflowLabel}
             chevronDirection="down"
@@ -1581,7 +1570,7 @@ export function NewTaskDraftScreen(props: {
               {[
                 { id: "default", name: t("settings.threads.defaultTeamOption") },
                 { id: "", name: t("settings.threads.noTeamOption") },
-                ...availableAgentWorkflows,
+                ...agentWorkflows,
               ].map((workflow) => (
                 <Pressable
                   key={workflow.id || "none"}

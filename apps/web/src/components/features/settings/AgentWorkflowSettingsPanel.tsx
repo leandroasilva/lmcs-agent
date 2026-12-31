@@ -31,7 +31,9 @@ function mergeAgentWorkflowRunSummaries(
 function updateStep(
   workflow: AgentWorkflow,
   stepId: string,
-  patch: Partial<Pick<AgentWorkflow["steps"][number], "name" | "role" | "agentProfileId">>,
+  patch: Partial<
+    Pick<AgentWorkflow["steps"][number], "name" | "role" | "agentProfileId" | "modelSelection">
+  >,
 ): AgentWorkflow {
   return {
     ...workflow,
@@ -92,14 +94,8 @@ export function AgentWorkflowSettingsPanel() {
   const [runMessage, setRunMessage] = useState("");
   const [runs, setRuns] = useState<ReadonlyArray<AgentWorkflowRunSummary>>([]);
   const [runsLoading, setRunsLoading] = useState(false);
-  const [workspaceId, setWorkspaceId] = useState("");
-  const [workspaceName, setWorkspaceName] = useState("");
-  const agentProfiles = settings.agentProfiles.filter(
-    (profile) => !workspaceId || profile.workspaceId === workspaceId,
-  );
-  const agentWorkflows = settings.agentWorkflows.filter(
-    (workflow) => !workspaceId || workflow.workspaceId === workspaceId,
-  );
+  const agentProfiles = settings.agentProfiles;
+  const agentWorkflows = settings.agentWorkflows;
   const receiveRun = useCallback(
     (run: AgentWorkflowRunSummary) =>
       setRuns((current) => mergeAgentWorkflowRunSummaries(current, [run])),
@@ -127,75 +123,6 @@ export function AgentWorkflowSettingsPanel() {
   }, [refreshRuns]);
   return (
     <SettingsSection title="Agent workflows">
-      <label className="grid gap-1 border-b border-border/50 px-4 py-3 text-xs text-muted-foreground">
-        Agent workspace
-        <select
-          className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-          value={workspaceId}
-          onChange={(event) => setWorkspaceId(event.target.value)}
-        >
-          <option value="">All workspaces</option>
-          {settings.agentWorkspaces.map((workspace) => (
-            <option key={workspace.id} value={workspace.id}>
-              {workspace.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="flex gap-2 border-b border-border/50 px-4 py-3">
-        <Input
-          aria-label="New agent workspace"
-          value={workspaceName}
-          onChange={(event) => setWorkspaceName(event.target.value)}
-          placeholder="Workspace name"
-        />
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={!workspaceName.trim()}
-          onClick={() => {
-            const id = `agent-workspace-${Date.now().toString(36)}`;
-            void updateSettings({
-              agentWorkspaces: [
-                ...settings.agentWorkspaces,
-                { id, name: workspaceName.trim(), description: "" },
-              ],
-            });
-            setWorkspaceId(id);
-            setWorkspaceName("");
-          }}
-        >
-          Add workspace
-        </Button>
-      </div>
-      {workspaceId ? (
-        <label className="grid gap-1 border-b border-border/50 px-4 py-3 text-xs text-muted-foreground">
-          Default team in this workspace
-          <select
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-            value={
-              settings.agentWorkspaces.find((workspace) => workspace.id === workspaceId)
-                ?.defaultWorkflowId ?? ""
-            }
-            onChange={(event) =>
-              void updateSettings({
-                agentWorkspaces: settings.agentWorkspaces.map((workspace) =>
-                  workspace.id === workspaceId
-                    ? { ...workspace, defaultWorkflowId: event.target.value || null }
-                    : workspace,
-                ),
-              })
-            }
-          >
-            <option value="">Use global default</option>
-            {agentWorkflows.map((workflow) => (
-              <option key={workflow.id} value={workflow.id}>
-                {workflow.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
       <label className="grid gap-1 border-b border-border/50 px-4 py-3 text-xs text-muted-foreground">
         Default team for new chats
         <select
@@ -237,7 +164,6 @@ export function AgentWorkflowSettingsPanel() {
                     name: "New agent",
                     description: "",
                     instructions: "Follow the assigned role and report your result clearly.",
-                    ...(workspaceId ? { workspaceId } : {}),
                   },
                 ],
               });
@@ -470,7 +396,6 @@ export function AgentWorkflowSettingsPanel() {
                   description: "",
                   trigger: "manual",
                   enabled: true,
-                  ...(workspaceId ? { workspaceId } : {}),
                   verificationRetryLimit: 1,
                   steps: [
                     {
@@ -742,7 +667,7 @@ export function AgentWorkflowSettingsPanel() {
                 <option value="verify">Verify</option>
               </select>
               <select
-                aria-label={`${step.name} agent`}
+                aria-label={`${step.name} agent and model`}
                 className="h-9 rounded-md border border-input bg-background px-2 text-sm"
                 value={step.agentProfileId}
                 onChange={(event) =>
@@ -757,10 +682,88 @@ export function AgentWorkflowSettingsPanel() {
               >
                 {agentProfiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>
-                    {profile.name}
+                    {profile.name} ·{" "}
+                    {profile.modelSelection?.model ?? profile.model ?? "default model"}
                   </option>
                 ))}
               </select>
+              <select
+                aria-label={`${step.name} provider`}
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={
+                  step.modelSelection?.instanceId ??
+                  settings.agentProfiles.find((profile) => profile.id === step.agentProfileId)
+                    ?.modelSelection?.instanceId ??
+                  settings.agentProfiles.find((profile) => profile.id === step.agentProfileId)
+                    ?.providerInstanceId ??
+                  ""
+                }
+                onChange={(event) => {
+                  const instanceId = ProviderInstanceId.make(event.target.value);
+                  const provider = environment?.serverConfig?.providers.find(
+                    (item) => item.instanceId === instanceId,
+                  );
+                  const model = provider?.models[0]?.slug ?? "";
+                  void updateSettings({
+                    agentWorkflows: settings.agentWorkflows.map((item) =>
+                      item.id === workflow.id
+                        ? updateStep(item, step.id, { modelSelection: { instanceId, model } })
+                        : item,
+                    ),
+                  });
+                }}
+              >
+                {(environment?.serverConfig?.providers ?? []).map((provider) => (
+                  <option key={provider.instanceId} value={provider.instanceId}>
+                    {provider.displayName}
+                  </option>
+                ))}
+              </select>
+              {(() => {
+                const stepProviderId =
+                  step.modelSelection?.instanceId ??
+                  settings.agentProfiles.find((profile) => profile.id === step.agentProfileId)
+                    ?.modelSelection?.instanceId ??
+                  settings.agentProfiles.find((profile) => profile.id === step.agentProfileId)
+                    ?.providerInstanceId;
+                const provider = environment?.serverConfig?.providers.find(
+                  (item) => item.instanceId === stepProviderId,
+                );
+                const model =
+                  step.modelSelection?.model ??
+                  settings.agentProfiles.find((profile) => profile.id === step.agentProfileId)
+                    ?.modelSelection?.model ??
+                  settings.agentProfiles.find((profile) => profile.id === step.agentProfileId)
+                    ?.model ??
+                  "";
+                return provider ? (
+                  <select
+                    aria-label={`${step.name} model`}
+                    className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                    value={model}
+                    onChange={(event) =>
+                      void updateSettings({
+                        agentWorkflows: settings.agentWorkflows.map((item) =>
+                          item.id === workflow.id
+                            ? updateStep(item, step.id, {
+                                modelSelection: {
+                                  instanceId: provider.instanceId,
+                                  model: event.target.value,
+                                },
+                              })
+                            : item,
+                        ),
+                      })
+                    }
+                  >
+                    {provider.models.map((entry) => (
+                      <option key={entry.slug} value={entry.slug}>
+                        {entry.name ?? entry.slug}
+                      </option>
+                    ))}
+                  </select>
+                ) : null;
+              })()}
               <Input
                 aria-label={`${step.name} task`}
                 value={step.task}
