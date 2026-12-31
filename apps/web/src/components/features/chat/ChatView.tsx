@@ -1,3 +1,4 @@
+import { AgentWorkflowProgress } from "./AgentWorkflowProgress";
 import { useLoadBalancedEnvironment } from "../../../hooks/useLoadBalancedEnvironment";
 import { visibleThreadPullRequests } from "@lmcstools/core/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@lmcstools/core";
@@ -8627,7 +8628,7 @@ export default function ChatView(props: ChatViewProps) {
           if (workflowStart._tag === "Failure") {
             setThreadError(
               threadIdForSend,
-              "The chat started, but its default agent team could not be started.",
+              "The chat started, but its configured agent steps could not be started.",
             );
           }
         }
@@ -10246,6 +10247,13 @@ export default function ChatView(props: ChatViewProps) {
                       </div>
                     </div>
                   ) : null}
+                  {activeProject && threadId ? (
+                    <AgentWorkflowProgress
+                      environmentId={environmentId}
+                      projectId={activeProject.id}
+                      threadId={threadId}
+                    />
+                  ) : null}
                   {isDraftHeroState &&
                   (activeProject
                     ? (settings.projectSettingsOverrides[activeProject.id]?.agentWorkflows ??
@@ -10253,15 +10261,15 @@ export default function ChatView(props: ChatViewProps) {
                     : settings.agentWorkflows
                   ).length > 0 ? (
                     <label className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
-                      Agent team
+                      Etapas dos agentes
                       <select
-                        aria-label="Agent team for this chat"
+                        aria-label="Etapas dos agentes para esta conversa"
                         className="h-8 max-w-48 rounded-md border border-input bg-background px-2 text-xs"
                         value={draftAgentWorkflowChoice}
                         onChange={(event) => setDraftAgentWorkflowChoice(event.target.value)}
                       >
-                        <option value="default">Default team</option>
-                        <option value="">No team</option>
+                        <option value="default">Configuração do projeto</option>
+                        <option value="">Desabilitar nesta conversa</option>
                         {(activeProject
                           ? (settings.projectSettingsOverrides[activeProject.id]?.agentWorkflows ??
                             settings.agentWorkflows)
