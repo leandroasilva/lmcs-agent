@@ -32,6 +32,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   resolveEnvironmentMachineKind,
+  resolveDefaultAgentWorkflowId,
 } from "@lmcstools/core";
 
 import {
@@ -315,6 +316,7 @@ export function NewTaskDraftScreen(props: {
   const loadedBranchesProjectKeyRef = useRef<string | null>(null);
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [agentWorkflowChoice, setAgentWorkflowChoice] = useState("default");
+  const [agentWorkspaceChoice, setAgentWorkspaceChoice] = useState("");
   const [isAgentWorkflowPickerOpen, setIsAgentWorkflowPickerOpen] = useState(false);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
@@ -1282,7 +1284,11 @@ export function NewTaskDraftScreen(props: {
       agentWorkflowChoice === "default"
         ? selectedEnvironmentServerConfig?.settings.agentWorkflows.find(
             (workflow) =>
-              workflow.id === selectedEnvironmentServerConfig.settings.defaultAgentWorkflowId,
+              workflow.id ===
+              resolveDefaultAgentWorkflowId({
+                ...selectedEnvironmentServerConfig.settings,
+                workspaceId: agentWorkspaceChoice,
+              }),
           )?.id
         : selectedEnvironmentServerConfig?.settings.agentWorkflows.find(
             (workflow) => workflow.id === agentWorkflowChoice,
@@ -1477,9 +1483,17 @@ export function NewTaskDraftScreen(props: {
     navigation.dispatch(StackActions.push(routeName));
   };
   const agentWorkflows = selectedEnvironmentServerConfig?.settings.agentWorkflows ?? [];
+  const availableAgentWorkflows = agentWorkspaceChoice
+    ? agentWorkflows.filter((workflow) => workflow.workspaceId === agentWorkspaceChoice)
+    : agentWorkflows;
   const selectedWorkflowId =
     agentWorkflowChoice === "default"
-      ? selectedEnvironmentServerConfig?.settings.defaultAgentWorkflowId
+      ? selectedEnvironmentServerConfig
+        ? resolveDefaultAgentWorkflowId({
+            ...selectedEnvironmentServerConfig.settings,
+            workspaceId: agentWorkspaceChoice,
+          })
+        : undefined
       : agentWorkflowChoice || undefined;
   const selectedWorkflow = agentWorkflows.find((workflow) => workflow.id === selectedWorkflowId);
   const selectedWorkflowLabel =
@@ -1537,6 +1551,21 @@ export function NewTaskDraftScreen(props: {
       />
       {agentWorkflows.length > 0 ? (
         <View className="w-full items-center">
+          {selectedEnvironmentServerConfig?.settings.agentWorkspaces.length ? (
+            <View className="flex-row gap-2">
+              {selectedEnvironmentServerConfig.settings.agentWorkspaces.map((workspace) => (
+                <Pressable
+                  key={workspace.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: agentWorkspaceChoice === workspace.id }}
+                  onPress={() => setAgentWorkspaceChoice(workspace.id)}
+                  className="rounded-full bg-subtle px-3 py-2"
+                >
+                  <Text className="text-xs text-foreground">{workspace.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
           <ComposerInlineControl
             accessibilityLabel={selectedWorkflowLabel}
             chevronDirection="down"
@@ -1552,7 +1581,7 @@ export function NewTaskDraftScreen(props: {
               {[
                 { id: "default", name: t("settings.threads.defaultTeamOption") },
                 { id: "", name: t("settings.threads.noTeamOption") },
-                ...agentWorkflows,
+                ...availableAgentWorkflows,
               ].map((workflow) => (
                 <Pressable
                   key={workflow.id || "none"}

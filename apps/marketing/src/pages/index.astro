@@ -53,6 +53,12 @@ const featureGroups = [
     features: [
       {
         icon: "layers",
+        title: "Workflows multiagente por workspace",
+        description:
+          "Monte equipes com agentes diferentes para planejar, executar e verificar cada tarefa. Escolha provedor, modelo e instruções por agente, organize as equipes por workspace e acompanhe tentativas e feedback do verificador.",
+      },
+      {
+        icon: "layers",
         title: "Multi-provedor",
         description:
           "Conecte Claude Code, Codex, Cursor, Grok, OpenCode, Qoder e CommandCode com as suas próprias credenciais. Crie instâncias separadas por conta, cada uma com variáveis de ambiente e URLs próprias.",
@@ -255,6 +261,11 @@ const featureGroups = [
           O que o LMCS Code faz, do primeiro prompt ao merge.
         </p>
       </div>
+
+      <figure class="agent-workflows-feature" data-rise>
+        <img src="/agent-workflows.png" alt="Três agentes colaboram em sequência: planejamento, execução e verificação." loading="lazy" decoding="async" />
+        <figcaption>Planeje com um modelo, execute com outro e verifique cada mudança.</figcaption>
+      </figure>
 
       {
         featureGroups.map((group) => (
@@ -585,6 +596,26 @@ const featureGroups = [
 
   .feature-group + .feature-group {
     margin-top: clamp(56px, 7vw, 88px);
+  }
+
+  .agent-workflows-feature {
+    margin: 0 0 clamp(48px, 6vw, 76px);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface, #11131b);
+  }
+
+  .agent-workflows-feature img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .agent-workflows-feature figcaption {
+    padding: 12px 18px;
+    color: var(--fg-dim);
+    font-size: 0.86rem;
   }
 
   .feature-group-head {

@@ -31,6 +31,14 @@ export function AgentWorkflowMobileSettings(props: {
 }) {
   const { t } = useTranslation();
   const { settings } = props;
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [workspaceName, setWorkspaceName] = useState("");
+  const agentProfiles = settings.agentProfiles.filter(
+    (profile) => !workspaceId || profile.workspaceId === workspaceId,
+  );
+  const agentWorkflows = settings.agentWorkflows.filter(
+    (workflow) => !workspaceId || workflow.workspaceId === workspaceId,
+  );
   const updateProfile = (profileId: string, update: (profile: AgentProfile) => AgentProfile) =>
     props.onUpdate({
       agentProfiles: settings.agentProfiles.map((profile) =>
@@ -53,6 +61,7 @@ export function AgentWorkflowMobileSettings(props: {
           name: t("settings.serverControls.newAgentName"),
           description: "",
           instructions: t("settings.serverControls.newAgentInstructions"),
+          ...(workspaceId ? { workspaceId } : {}),
         },
       ],
     });
@@ -61,7 +70,7 @@ export function AgentWorkflowMobileSettings(props: {
     props.onUpdate(removeAgentProfileFromSettings(settings, profileId));
   };
   const addWorkflow = () => {
-    const firstProfile = settings.agentProfiles[0];
+    const firstProfile = agentProfiles[0];
     if (!firstProfile || settings.agentWorkflows.length >= 100) return;
     const id = `workflow-${randomHex(8)}`;
     props.onUpdate({
@@ -73,6 +82,7 @@ export function AgentWorkflowMobileSettings(props: {
           description: "",
           trigger: "manual",
           enabled: true,
+          ...(workspaceId ? { workspaceId } : {}),
           verificationRetryLimit: 1,
           steps: WORKFLOW_ROLES.map((role) => ({
             id: `${id}-${role}`,
@@ -88,13 +98,101 @@ export function AgentWorkflowMobileSettings(props: {
 
   return (
     <>
+      <SettingsSection title={t("settings.serverControls.agentWorkspace")}>
+        <AppTextInput
+          value={workspaceName}
+          onChangeText={setWorkspaceName}
+          placeholder={t("settings.serverControls.agentWorkspaceName")}
+        />
+        <Pressable
+          accessibilityRole="button"
+          disabled={props.disabled || !workspaceName.trim()}
+          onPress={() => {
+            const id = `agent-workspace-${randomHex(8)}`;
+            props.onUpdate({
+              agentWorkspaces: [
+                ...settings.agentWorkspaces,
+                { id, name: workspaceName.trim(), description: "" },
+              ],
+            });
+            setWorkspaceId(id);
+            setWorkspaceName("");
+          }}
+          className="self-start rounded-full bg-subtle px-3 py-2 active:opacity-70"
+        >
+          <Text className="text-sm font-t3-medium text-foreground">
+            {t("settings.serverControls.addAgentWorkspace")}
+          </Text>
+        </Pressable>
+        <View className="gap-2 px-4 py-2">
+          {settings.agentWorkspaces.map((workspace) => (
+            <View key={workspace.id} className="gap-2 rounded-xl bg-subtle p-3">
+              <Pressable accessibilityRole="button" onPress={() => setWorkspaceId(workspace.id)}>
+                <Text
+                  className={
+                    workspaceId === workspace.id
+                      ? "text-sm font-t3-medium text-accent"
+                      : "text-sm text-foreground"
+                  }
+                >
+                  {workspace.name}
+                </Text>
+              </Pressable>
+              <Text className="text-xs text-foreground-muted">
+                {t("settings.serverControls.workspaceDefaultTeam")}
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !workspace.defaultWorkflowId }}
+                  disabled={props.disabled}
+                  onPress={() =>
+                    props.onUpdate({
+                      agentWorkspaces: settings.agentWorkspaces.map((item) =>
+                        item.id === workspace.id ? { ...item, defaultWorkflowId: null } : item,
+                      ),
+                    })
+                  }
+                  className="rounded-full bg-background px-3 py-2"
+                >
+                  <Text className="text-xs text-foreground">
+                    {t("settings.serverControls.noAutomaticAgentTeam")}
+                  </Text>
+                </Pressable>
+                {settings.agentWorkflows
+                  .filter((workflow) => workflow.workspaceId === workspace.id)
+                  .map((workflow) => (
+                    <Pressable
+                      key={workflow.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: workspace.defaultWorkflowId === workflow.id }}
+                      disabled={props.disabled}
+                      onPress={() =>
+                        props.onUpdate({
+                          agentWorkspaces: settings.agentWorkspaces.map((item) =>
+                            item.id === workspace.id
+                              ? { ...item, defaultWorkflowId: workflow.id }
+                              : item,
+                          ),
+                        })
+                      }
+                      className="rounded-full bg-background px-3 py-2"
+                    >
+                      <Text className="text-xs text-foreground">{workflow.name}</Text>
+                    </Pressable>
+                  ))}
+              </View>
+            </View>
+          ))}
+        </View>
+      </SettingsSection>
       <SettingsSection
         title={t("settings.serverControls.agentProfiles")}
         trailing={
           <Pressable
             accessibilityRole="button"
             className="rounded-full bg-subtle px-3 py-2 active:opacity-70"
-            disabled={props.disabled || settings.agentProfiles.length >= 100}
+            disabled={props.disabled || agentProfiles.length >= 100}
             onPress={addProfile}
           >
             <Text className="text-sm font-t3-medium text-foreground">
@@ -103,12 +201,12 @@ export function AgentWorkflowMobileSettings(props: {
           </Pressable>
         }
       >
-        {settings.agentProfiles.length === 0 ? (
+        {agentProfiles.length === 0 ? (
           <Text className="px-4 py-3 text-sm text-foreground-muted">
             {t("settings.serverControls.noAgentProfiles")}
           </Text>
         ) : null}
-        {settings.agentProfiles.map((profile, index) => (
+        {agentProfiles.map((profile, index) => (
           <AgentProfileCard
             key={profile.id}
             profile={profile}
@@ -126,11 +224,7 @@ export function AgentWorkflowMobileSettings(props: {
           <Pressable
             accessibilityRole="button"
             className="rounded-full bg-subtle px-3 py-2 active:opacity-70"
-            disabled={
-              props.disabled ||
-              settings.agentProfiles.length === 0 ||
-              settings.agentWorkflows.length >= 100
-            }
+            disabled={props.disabled || agentProfiles.length === 0 || agentWorkflows.length >= 100}
             onPress={addWorkflow}
           >
             <Text className="text-sm font-t3-medium text-foreground">
@@ -139,16 +233,16 @@ export function AgentWorkflowMobileSettings(props: {
           </Pressable>
         }
       >
-        {settings.agentProfiles.length === 0 ? (
+        {agentProfiles.length === 0 ? (
           <Text className="px-4 py-3 text-sm text-foreground-muted">
             {t("settings.serverControls.createAgentBeforeWorkflow")}
           </Text>
         ) : null}
-        {settings.agentWorkflows.map((workflow, index) => (
+        {agentWorkflows.map((workflow, index) => (
           <AgentWorkflowCard
             key={workflow.id}
             workflow={workflow}
-            profiles={settings.agentProfiles}
+            profiles={agentProfiles}
             disabled={props.disabled}
             separated={index > 0 || settings.agentProfiles.length === 0}
             onChange={(update) => updateWorkflow(workflow.id, update)}
@@ -158,6 +252,11 @@ export function AgentWorkflowMobileSettings(props: {
               );
               props.onUpdate({
                 agentWorkflows,
+                agentWorkspaces: settings.agentWorkspaces.map((workspace) =>
+                  workspace.defaultWorkflowId === workflow.id
+                    ? { ...workspace, defaultWorkflowId: null }
+                    : workspace,
+                ),
                 ...(settings.defaultAgentWorkflowId === workflow.id
                   ? { defaultAgentWorkflowId: null }
                   : {}),

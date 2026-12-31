@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { AgentWorkflow } from "../contracts/settings.ts";
 import {
   removeAgentProfileFromSettings,
+  resolveDefaultAgentWorkflowId,
   setAgentWorkflowVerificationRetryLimit,
   updateAgentWorkflowStep,
 } from "./agentWorkflows.ts";
@@ -25,6 +26,20 @@ const workflow: AgentWorkflow = {
 };
 
 describe("agent workflow configuration helpers", () => {
+  it("resolves a valid workspace default and ignores a deleted workflow", () => {
+    const workspaceWorkflow = { ...workflow, workspaceId: "workspace-1" };
+    const input = {
+      agentWorkspaces: [
+        { id: "workspace-1", name: "Team", description: "", defaultWorkflowId: "wf" },
+      ],
+      agentWorkflows: [workspaceWorkflow],
+      defaultAgentWorkflowId: null,
+      workspaceId: "workspace-1",
+    };
+    expect(resolveDefaultAgentWorkflowId(input)).toBe("wf");
+    expect(resolveDefaultAgentWorkflowId({ ...input, agentWorkflows: [] })).toBeUndefined();
+  });
+
   it("reassigns workflow steps when removing an agent profile", () => {
     const settings = {
       agentProfiles: [
