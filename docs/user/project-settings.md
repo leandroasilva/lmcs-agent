@@ -55,18 +55,16 @@ resolve in one order: a project override, then the environment setting, then `lm
 built-in default. Leave a setting on **Inherit** to let the next tier decide.
 Browser access changes apply when an agent session next starts.
 
-## Agent teams
+## Agent steps
 
-Open **Settings → General → Agent workflows** on web or desktop, or **Settings → Server controls**
-on mobile, to create reusable agent profiles and workflows. Give each profile its own provider,
-model and instructions, then assign profiles to the workflow's planning, execution and verification
-steps. A workflow needs one execution step and one verification step; planning is optional. The
-verifier can request another execution pass, up to the configured retry limit.
+Open **Settings → Project**, select your project and enable **Agent steps**. Choose a provider
+and model for planning, execution and verification. Existing configurations are reused, so you do
+not need to create a team or agent profiles. The correction limit controls how many times the
+executor can respond to changes requested by the verifier.
 
-Choose a default team there to use it for new chats, or select a team in the new-chat composer.
-You can also choose a project in the workflow settings and start a run manually. Runs show each
-step's status and verifier feedback, with controls to cancel, retry or resume. These settings belong
-to the connected environment and are available in web, desktop and mobile.
+New chats use the project's configuration. The web and desktop chat shows each step's progress,
+failures and verification decision in a collapsible panel above the composer. You can cancel an
+active run from that panel. On mobile, configure the steps from the project's scoped settings.
 
 New worktrees initialize git submodules recursively. If that step is slow because the repository
 declares many nested submodules, set **Submodules** in **Settings → General** (with the project
