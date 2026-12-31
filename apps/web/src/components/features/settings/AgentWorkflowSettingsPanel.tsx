@@ -1,117 +1,581 @@
-import {
-  usePrimarySettings,
-  usePrimarySettingsAvailable,
-  useUpdatePrimarySettings,
-} from "~/hooks/useSettings";
+import type { AgentWorkflow, AgentProfile } from "@lmcstools/core";
+import { EnvironmentId, ProjectId, ProviderInstanceId } from "@lmcstools/core";
 import { Button } from "~/components/ui/button";
+
 import { Input } from "~/components/ui/input";
-import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
-import {
-  setAgentWorkflowVerificationRetryLimit,
-  updateAgentWorkflowStep,
-} from "@lmcstools/core/shared/agentWorkflows";
+import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { SettingsSection } from "./settingsLayout";
+import { useProjects } from "~/state/entities";
+import { projectEnvironment } from "~/state/projects";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { useCallback, useEffect, useState } from "react";
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { AsyncResult } from "effect/unstable/reactivity";
+import { useAtomValue } from "@effect/atom-react";
+
+function updateStep(
+  workflow: AgentWorkflow,
+  stepId: string,
+  patch: Partial<Pick<AgentWorkflow["steps"][number], "name" | "role" | "agentProfileId">>,
+): AgentWorkflow {
+  return {
+    ...workflow,
+    steps: workflow.steps.map((step) => (step.id === stepId ? { ...step, ...patch } : step)),
+  };
+}
+
+function WorkflowRunEvents({
+  environmentId,
+  projectId,
+  onRun,
+}: {
+  environmentId: ReturnType<typeof EnvironmentId.make>;
+  projectId: ReturnType<typeof ProjectId.make>;
+  onRun: (run: import("@lmcstools/core").AgentWorkflowRunSummary) => void;
+}) {
+  const eventResult = useAtomValue(
+    projectEnvironment.agentWorkflowRunEvents({ environmentId, input: { projectId } }),
+  );
+  useEffect(() => {
+    if (AsyncResult.isSuccess(eventResult)) onRun(eventResult.value);
+  }, [eventResult, onRun]);
+  return null;
+}
 
 export function AgentWorkflowSettingsPanel() {
-  const workflows = usePrimarySettings((settings) => settings.agentWorkflows);
-  const profiles = usePrimarySettings((settings) => settings.agentProfiles);
-  const updateSettings = useUpdatePrimarySettings();
-  const available = usePrimarySettingsAvailable();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const projects = useProjects();
+  const startWorkflow = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
+    reportFailure: false,
+  });
+  const retryWorkflow = useAtomCommand(projectEnvironment.retryAgentWorkflowRun, {
+    reportFailure: false,
+  });
+  const resumeWorkflow = useAtomCommand(projectEnvironment.resumeAgentWorkflowRun, {
+    reportFailure: false,
+  });
+  const cancelWorkflow = useAtomCommand(projectEnvironment.cancelAgentWorkflowRun, {
+    reportFailure: false,
+  });
+  const queryRuns = useAtomQueryRunner(projectEnvironment.agentWorkflowRuns, {
+    reportFailure: false,
+  });
+  const [projectId, setProjectId] = useState("");
+  const [runMessage, setRunMessage] = useState("");
+  const [runs, setRuns] = useState<
+    ReadonlyArray<import("@lmcstools/core").AgentWorkflowRunSummary>
+  >([]);
+  const [runsLoading, setRunsLoading] = useState(false);
+  const receiveRun = useCallback(
+    (run: import("@lmcstools/core").AgentWorkflowRunSummary) =>
+      setRuns((current) => [run, ...current.filter((item) => item.id !== run.id)]),
+    [],
+  );
+  const [environmentPart, projectPart] = projectId.split(":");
+  const selectedEnvironmentId = environmentPart ? EnvironmentId.make(environmentPart) : null;
+  const selectedProjectId = projectPart ? ProjectId.make(projectPart) : null;
+  const refreshRuns = useCallback(async () => {
+    if (!selectedEnvironmentId || !selectedProjectId) {
+      setRuns([]);
+      return;
+    }
+    setRunsLoading(true);
+    const result = await queryRuns({
+      environmentId: selectedEnvironmentId,
+      input: { projectId: selectedProjectId, afterSequence: 0, limit: 100 },
+    });
+    setRunsLoading(false);
+    if (result._tag === "Success") setRuns(result.value.runs);
+  }, [queryRuns, selectedEnvironmentId, selectedProjectId]);
+  useEffect(() => {
+    void refreshRuns();
+  }, [refreshRuns]);
   return (
-    <SettingsPageContainer>
-      <SettingsSection title="Agent workflows">
-        {!available ? (
-          <p className="px-4 py-3 text-sm text-muted-foreground">
-            Connect to a server to edit workflows.
+    <SettingsSection title="Agent workflows">
+      {selectedEnvironmentId && selectedProjectId ? (
+        <WorkflowRunEvents
+          environmentId={selectedEnvironmentId}
+          projectId={selectedProjectId}
+          onRun={receiveRun}
+        />
+      ) : null}
+      <div className="space-y-3 border-b border-border/50 px-4 py-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-medium">Agent profiles</h3>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={settings.agentProfiles.length >= 100}
+            onClick={() => {
+              const id = `agent-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+              void updateSettings({
+                agentProfiles: [
+                  ...settings.agentProfiles,
+                  {
+                    id,
+                    name: "New agent",
+                    description: "",
+                    instructions: "Follow the assigned role and report your result clearly.",
+                  },
+                ],
+              });
+            }}
+          >
+            Add agent
+          </Button>
+        </div>
+        {settings.agentProfiles.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Create an agent profile before adding a workflow.
           </p>
         ) : null}
-        {workflows.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-muted-foreground">No workflows configured.</p>
-        ) : null}
-        {workflows.map((workflow) => (
-          <div key={workflow.id} className="space-y-3 border-t border-border/50 px-4 py-3">
-            <h3 className="text-sm font-medium">{workflow.name}</h3>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              Verification retries (0–5)
+        {settings.agentProfiles.map((profile) => (
+          <div key={profile.id} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Input
+              aria-label={`${profile.name} profile name`}
+              value={profile.name}
+              onChange={(event) =>
+                void updateSettings({
+                  agentProfiles: settings.agentProfiles.map((item) =>
+                    item.id === profile.id ? { ...item, name: event.target.value } : item,
+                  ),
+                })
+              }
+            />
+            <Input
+              aria-label={`${profile.name} provider instance`}
+              value={profile.providerInstanceId ?? ""}
+              placeholder="Provider instance"
+              onChange={(event) =>
+                void updateSettings({
+                  agentProfiles: settings.agentProfiles.map((item) => {
+                    if (item.id !== profile.id) return item;
+                    const value = event.target.value.trim();
+                    const { providerInstanceId: _previous, ...rest } = item;
+                    return value
+                      ? { ...rest, providerInstanceId: ProviderInstanceId.make(value) }
+                      : rest;
+                  }),
+                })
+              }
+            />
+            <Input
+              aria-label={`${profile.name} model`}
+              value={profile.modelSelection?.model ?? profile.model ?? ""}
+              placeholder="Model"
+              onChange={(event) =>
+                void updateSettings({
+                  agentProfiles: settings.agentProfiles.map((item) =>
+                    item.id === profile.id
+                      ? {
+                          ...item,
+                          model: event.target.value,
+                          ...(item.modelSelection
+                            ? {
+                                modelSelection: {
+                                  ...item.modelSelection,
+                                  model: event.target.value,
+                                },
+                              }
+                            : {}),
+                        }
+                      : item,
+                  ),
+                })
+              }
+            />
+            <textarea
+              aria-label={`${profile.name} instructions`}
+              className="min-h-20 rounded-md border border-input bg-background px-3 py-2 text-sm"
+              value={profile.instructions}
+              onChange={(event) =>
+                void updateSettings({
+                  agentProfiles: settings.agentProfiles.map((item) =>
+                    item.id === profile.id ? { ...item, instructions: event.target.value } : item,
+                  ),
+                })
+              }
+            />
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                void updateSettings({
+                  agentProfiles: settings.agentProfiles.filter((item) => item.id !== profile.id),
+                  agentWorkflows: settings.agentWorkflows
+                    .map((workflow) => ({
+                      ...workflow,
+                      steps: workflow.steps.filter((step) => step.agentProfileId !== profile.id),
+                    }))
+                    .filter((workflow) => workflow.steps.length > 0),
+                })
+              }
+            >
+              Remove agent
+            </Button>
+          </div>
+        ))}
+      </div>
+      <div className="px-4 py-2">
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={settings.agentProfiles.length === 0 || settings.agentWorkflows.length >= 100}
+          onClick={() => {
+            const id = `workflow-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+            const agentProfileId = settings.agentProfiles[0]!.id;
+            void updateSettings({
+              agentWorkflows: [
+                ...settings.agentWorkflows,
+                {
+                  id,
+                  name: "New agent team",
+                  description: "",
+                  trigger: "manual",
+                  enabled: true,
+                  verificationRetryLimit: 1,
+                  steps: [
+                    {
+                      id: `${id}-plan`,
+                      name: "Plan",
+                      agentProfileId,
+                      task: "Analyze the user request and produce an implementation plan.",
+                      role: "plan",
+                    },
+                    {
+                      id: `${id}-execute`,
+                      name: "Execute",
+                      agentProfileId,
+                      task: "Implement the requested changes.",
+                      role: "execute",
+                    },
+                    {
+                      id: `${id}-verify`,
+                      name: "Verify",
+                      agentProfileId,
+                      task: "Verify the implementation against the request and report a JSON decision.",
+                      role: "verify",
+                    },
+                  ],
+                },
+              ],
+            });
+          }}
+        >
+          Create agent team
+        </Button>
+      </div>
+      {settings.agentWorkflows.length === 0 ? (
+        <p className="px-4 py-3 text-sm text-muted-foreground">No workflows configured.</p>
+      ) : null}
+      {settings.agentWorkflows.map((workflow) => (
+        <div key={workflow.id} className="space-y-3 border-t border-border/50 px-4 py-3">
+          <div className="flex gap-2">
+            <Input
+              aria-label="Workflow name"
+              value={workflow.name}
+              onChange={(event) =>
+                void updateSettings({
+                  agentWorkflows: settings.agentWorkflows.map((item) =>
+                    item.id === workflow.id ? { ...item, name: event.target.value } : item,
+                  ),
+                })
+              }
+            />
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                void updateSettings({
+                  agentWorkflows: settings.agentWorkflows.filter((item) => item.id !== workflow.id),
+                })
+              }
+            >
+              Remove team
+            </Button>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            Verification retries (0–5)
+            <Input
+              aria-label={`${workflow.name} verification retries`}
+              type="number"
+              min={0}
+              max={5}
+              className="w-20"
+              value={workflow.verificationRetryLimit ?? 1}
+              onChange={(event) =>
+                void updateSettings({
+                  agentWorkflows: settings.agentWorkflows.map((item) =>
+                    item.id === workflow.id
+                      ? {
+                          ...item,
+                          verificationRetryLimit: Math.max(
+                            0,
+                            Math.min(5, Math.trunc(Number(event.target.value))),
+                          ),
+                        }
+                      : item,
+                  ),
+                })
+              }
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Project for agent workflow"
+              className="h-9 min-w-48 rounded-md border border-input bg-background px-2 text-sm"
+              value={projectId}
+              onChange={(event) => setProjectId(event.target.value)}
+            >
+              <option value="">Choose project…</option>
+              {projects.map((project) => (
+                <option
+                  key={`${project.environmentId}:${project.id}`}
+                  value={`${project.environmentId}:${project.id}`}
+                >
+                  {project.title}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={
+                !projectId ||
+                runs.some(
+                  (run) =>
+                    run.workflowId === workflow.id &&
+                    (run.status === "queued" || run.status === "running"),
+                )
+              }
+              onClick={() => {
+                const [environmentId, rawProjectId] = projectId.split(":");
+                if (!environmentId || !rawProjectId) return;
+                void startWorkflow({
+                  environmentId: EnvironmentId.make(environmentId),
+                  input: {
+                    projectId: ProjectId.make(rawProjectId),
+                    workflowId: workflow.id,
+                    runId: `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+                  },
+                }).then(async (result) => {
+                  setRunMessage(
+                    result._tag === "Success" ? "Workflow queued." : "Could not start workflow.",
+                  );
+                  await refreshRuns();
+                });
+              }}
+            >
+              Run workflow
+            </Button>
+            {runMessage ? (
+              <span role="status" className="text-xs text-muted-foreground">
+                {runMessage}
+              </span>
+            ) : null}
+          </div>
+          {selectedProjectId && selectedEnvironmentId ? (
+            <div className="space-y-1 border-t border-border/40 pt-2">
+              <p className="text-xs font-medium">Recent runs {runsLoading ? "· loading" : ""}</p>
+              {runs
+                .filter((run) => run.workflowId === workflow.id)
+                .map((run) => (
+                  <div key={run.id} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span>
+                      {run.status} ·{" "}
+                      {run.steps.filter((step) => step.status === "succeeded").length}/
+                      {run.steps.length} steps
+                    </span>
+                    {run.currentStepIndex !== null && run.steps[run.currentStepIndex] ? (
+                      <span className="text-muted-foreground">
+                        · {run.steps[run.currentStepIndex]!.name}
+                      </span>
+                    ) : null}
+                    {run.status === "queued" || run.status === "running" ? (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          void cancelWorkflow({
+                            environmentId: selectedEnvironmentId,
+                            input: { projectId: run.projectId, runId: run.id },
+                          }).then(refreshRuns)
+                        }
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
+                    {run.status === "failed" ? (
+                      <>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() =>
+                            void retryWorkflow({
+                              environmentId: selectedEnvironmentId,
+                              input: {
+                                projectId: run.projectId,
+                                sourceRunId: run.id,
+                                runId: `retry-${Date.now().toString(36)}`,
+                              },
+                            }).then(refreshRuns)
+                          }
+                        >
+                          Retry
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() =>
+                            void resumeWorkflow({
+                              environmentId: selectedEnvironmentId,
+                              input: {
+                                projectId: run.projectId,
+                                sourceRunId: run.id,
+                                runId: `resume-${Date.now().toString(36)}`,
+                              },
+                            }).then(refreshRuns)
+                          }
+                        >
+                          Resume
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
+                ))}
+              {!runsLoading && runs.filter((run) => run.workflowId === workflow.id).length === 0 ? (
+                <p className="text-xs text-muted-foreground">No runs for this team yet.</p>
+              ) : null}
+            </div>
+          ) : null}
+          {workflow.steps.map((step) => (
+            <div key={step.id} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <Input
-                aria-label={`${workflow.name} verification retries`}
-                type="number"
-                min={0}
-                max={5}
-                className="w-20"
-                value={workflow.verificationRetryLimit ?? 1}
+                aria-label={`${step.name} name`}
+                value={step.name}
                 onChange={(event) =>
                   void updateSettings({
-                    agentWorkflows: workflows.map((item) =>
+                    agentWorkflows: settings.agentWorkflows.map((item) =>
                       item.id === workflow.id
-                        ? setAgentWorkflowVerificationRetryLimit(item, Number(event.target.value))
+                        ? updateStep(item, step.id, { name: event.target.value })
                         : item,
                     ),
                   })
                 }
               />
-            </label>
-            {workflow.steps.map((step) => (
-              <div key={step.id} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <Input
-                  aria-label={`${step.name} task`}
-                  value={step.name}
-                  onChange={(event) =>
-                    void updateSettings({
-                      agentWorkflows: workflows.map((item) =>
-                        item.id === workflow.id
-                          ? updateAgentWorkflowStep(item, step.id, { name: event.target.value })
-                          : item,
-                      ),
-                    })
-                  }
-                />
-                <select
-                  aria-label={`${step.name} role`}
-                  className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-                  value={step.role ?? "execute"}
-                  onChange={(event) =>
-                    void updateSettings({
-                      agentWorkflows: workflows.map((item) =>
-                        item.id === workflow.id
-                          ? updateAgentWorkflowStep(item, step.id, {
-                              role: event.target.value as "plan" | "execute" | "verify",
-                            })
-                          : item,
-                      ),
-                    })
-                  }
-                >
-                  <option value="plan">Plan</option>
-                  <option value="execute">Execute</option>
-                  <option value="verify">Verify</option>
-                </select>
-                <select
-                  aria-label={`${step.name} agent`}
-                  className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-                  value={step.agentProfileId}
-                  onChange={(event) =>
-                    void updateSettings({
-                      agentWorkflows: workflows.map((item) =>
-                        item.id === workflow.id
-                          ? updateAgentWorkflowStep(item, step.id, {
-                              agentProfileId: event.target.value,
-                            })
-                          : item,
-                      ),
-                    })
-                  }
-                >
-                  {profiles.map((profile) => (
-                    <option key={profile.id} value={profile.id}>
-                      {profile.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-          </div>
-        ))}
-      </SettingsSection>
-    </SettingsPageContainer>
+              <select
+                aria-label={`${step.name} role`}
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={step.role ?? "execute"}
+                onChange={(event) =>
+                  void updateSettings({
+                    agentWorkflows: settings.agentWorkflows.map((item) =>
+                      item.id === workflow.id
+                        ? updateStep(item, step.id, {
+                            role: event.target.value as "plan" | "execute" | "verify",
+                          })
+                        : item,
+                    ),
+                  })
+                }
+              >
+                <option value="plan">Plan</option>
+                <option value="execute">Execute</option>
+                <option value="verify">Verify</option>
+              </select>
+              <select
+                aria-label={`${step.name} agent`}
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={step.agentProfileId}
+                onChange={(event) =>
+                  void updateSettings({
+                    agentWorkflows: settings.agentWorkflows.map((item) =>
+                      item.id === workflow.id
+                        ? updateStep(item, step.id, { agentProfileId: event.target.value })
+                        : item,
+                    ),
+                  })
+                }
+              >
+                {settings.agentProfiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.name}
+                  </option>
+                ))}
+              </select>
+              <Input
+                aria-label={`${step.name} task`}
+                value={step.task}
+                onChange={(event) =>
+                  void updateSettings({
+                    agentWorkflows: settings.agentWorkflows.map((item) =>
+                      item.id === workflow.id
+                        ? {
+                            ...item,
+                            steps: item.steps.map((candidate) =>
+                              candidate.id === step.id
+                                ? { ...candidate, task: event.target.value }
+                                : candidate,
+                            ),
+                          }
+                        : item,
+                    ),
+                  })
+                }
+              />
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={workflow.steps.length <= 1}
+                onClick={() =>
+                  void updateSettings({
+                    agentWorkflows: settings.agentWorkflows.map((item) =>
+                      item.id === workflow.id
+                        ? {
+                            ...item,
+                            steps: item.steps.filter((candidate) => candidate.id !== step.id),
+                          }
+                        : item,
+                    ),
+                  })
+                }
+              >
+                Remove step
+              </Button>
+            </div>
+          ))}
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={workflow.steps.length >= 20 || settings.agentProfiles.length === 0}
+            onClick={() => {
+              const id = `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+              void updateSettings({
+                agentWorkflows: settings.agentWorkflows.map((item) =>
+                  item.id === workflow.id
+                    ? {
+                        ...item,
+                        steps: [
+                          ...item.steps,
+                          {
+                            id,
+                            name: "New step",
+                            agentProfileId: settings.agentProfiles[0]!.id,
+                            task: "Complete this workflow step.",
+                            role: "execute",
+                          },
+                        ],
+                      }
+                    : item,
+                ),
+              });
+            }}
+          >
+            Add step
+          </Button>
+        </div>
+      ))}
+    </SettingsSection>
   );
 }

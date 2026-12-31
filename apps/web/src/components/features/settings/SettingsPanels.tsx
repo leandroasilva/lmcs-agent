@@ -82,6 +82,7 @@ import {
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { AgentWorkflowSettingsPanel } from "./AgentWorkflowSettingsPanel";
 import { useThreadActions } from "../../../hooks/useThreadActions";
 import { useDesktopUpdateState } from "../../../state/desktopUpdate";
 import {
@@ -2345,6 +2346,7 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <AgentWorkflowSettingsPanel />
       <ProjectDefaultsSettings category="general" />
       <SettingsSection id="language" title={t("settings.general.language.sectionTitle")}>
         <SettingsRow
