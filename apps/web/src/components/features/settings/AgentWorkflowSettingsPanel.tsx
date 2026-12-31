@@ -547,9 +547,9 @@ export function AgentWorkflowSettingsPanel() {
                       {run.steps.filter((step) => step.status === "succeeded").length}/
                       {run.steps.length} steps
                     </span>
-                    {run.currentStepIndex !== null && run.steps[run.currentStepIndex] ? (
+                    {run.currentStepIndex !== null && run.steps[run.currentStepIndex]?.name ? (
                       <span className="text-muted-foreground">
-                        · {run.steps[run.currentStepIndex]!.name}
+                        · {run.steps[run.currentStepIndex]?.name}
                       </span>
                     ) : null}
                     <div className="w-full ps-2 text-muted-foreground">
@@ -721,6 +721,8 @@ export function AgentWorkflowSettingsPanel() {
             variant="outline"
             disabled={workflow.steps.length >= 20 || settings.agentProfiles.length === 0}
             onClick={() => {
+              const firstProfile = settings.agentProfiles[0];
+              if (!firstProfile) return;
               const id = `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
               void updateSettings({
                 agentWorkflows: settings.agentWorkflows.map((item) =>
@@ -732,7 +734,7 @@ export function AgentWorkflowSettingsPanel() {
                           {
                             id,
                             name: "New step",
-                            agentProfileId: settings.agentProfiles[0]!.id,
+                            agentProfileId: firstProfile.id,
                             task: "Complete this workflow step.",
                             role: "execute",
                           },
