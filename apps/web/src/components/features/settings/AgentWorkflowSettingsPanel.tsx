@@ -153,9 +153,18 @@ export function AgentWorkflowSettingsPanel() {
                     if (item.id !== profile.id) return item;
                     const value = event.target.value.trim();
                     const { providerInstanceId: _previous, ...rest } = item;
-                    return value
-                      ? { ...rest, providerInstanceId: ProviderInstanceId.make(value) }
-                      : rest;
+                    if (!value) {
+                      const { modelSelection: _selection, ...withoutSelection } = rest;
+                      return withoutSelection;
+                    }
+                    const instanceId = ProviderInstanceId.make(value);
+                    return {
+                      ...rest,
+                      providerInstanceId: instanceId,
+                      ...(item.modelSelection
+                        ? { modelSelection: { ...item.modelSelection, instanceId } }
+                        : {}),
+                    };
                   }),
                 })
               }
@@ -175,6 +184,14 @@ export function AgentWorkflowSettingsPanel() {
                             ? {
                                 modelSelection: {
                                   ...item.modelSelection,
+                                  model: event.target.value,
+                                },
+                              }
+                            : {}),
+                          ...(item.providerInstanceId && !item.modelSelection
+                            ? {
+                                modelSelection: {
+                                  instanceId: item.providerInstanceId,
                                   model: event.target.value,
                                 },
                               }
