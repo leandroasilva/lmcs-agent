@@ -54,7 +54,13 @@ const PAGE_TITLE_KEYS: Record<
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   "new-threads": ["defaultThreadEnvMode", "worktreeSubmodules", "defaultRuntimeMode"],
   "source-control": ["defaultAutoPull", "newWorktreesStartFromOrigin"],
-  "agent-behavior": ["responseStreamingMode", "enableAgentBrowserAccess"],
+  "agent-behavior": [
+    "responseStreamingMode",
+    "enableAgentBrowserAccess",
+    "agentProfiles",
+    "agentWorkflows",
+    "defaultAgentWorkflowId",
+  ],
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
 
@@ -427,7 +433,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                     />
                   </SettingsSection>
-                  {!projectSelected && targets.length === 1 ? (
+                  {targets.length === 1 ? (
                     <>
                       <SettingsSection title={t("settings.serverControls.agentWorkflows")}>
                         <ChoiceRow

@@ -297,9 +297,22 @@ export function prepareAgentWorkflowRun(input: {
       agentProfileId: agent.id,
       task: step.task,
       agentInstructions: agent.instructions,
-      ...(agent.providerInstanceId ? { providerInstanceId: agent.providerInstanceId } : {}),
-      ...(agent.model ? { model: agent.model } : {}),
-      ...(agent.modelSelection ? { modelSelection: agent.modelSelection } : {}),
+      ...((step.modelSelection?.instanceId ??
+      agent.modelSelection?.instanceId ??
+      agent.providerInstanceId)
+        ? {
+            providerInstanceId:
+              step.modelSelection?.instanceId ??
+              agent.modelSelection?.instanceId ??
+              agent.providerInstanceId,
+          }
+        : {}),
+      ...((step.modelSelection?.model ?? agent.modelSelection?.model ?? agent.model)
+        ? { model: step.modelSelection?.model ?? agent.modelSelection?.model ?? agent.model }
+        : {}),
+      ...((step.modelSelection ?? agent.modelSelection)
+        ? { modelSelection: step.modelSelection ?? agent.modelSelection }
+        : {}),
       ...(step.role ? { role: step.role } : {}),
       status: "pending",
     });

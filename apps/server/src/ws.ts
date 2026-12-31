@@ -2049,7 +2049,10 @@ const makeWsRpcLayer = (
               let normalizedCommand = yield* normalizeDispatchCommand(command);
               if (normalizedCommand.type === "agent.workflow-run.start") {
                 const startCommand = normalizedCommand;
-                const settings = yield* serverSettings.getSettings;
+                const settings = resolveProjectSettings(
+                  yield* serverSettings.getSettings,
+                  startCommand.projectId,
+                ).settings;
                 const workflow = settings.agentWorkflows.find(
                   (candidate) => candidate.id === startCommand.workflowId,
                 );

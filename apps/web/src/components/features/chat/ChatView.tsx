@@ -41,7 +41,6 @@ import {
   ProviderInteractionMode,
   ProviderDriverKind,
   resolveEnvironmentMachineKind,
-  resolveDefaultAgentWorkflowId,
   RuntimeMode,
   TerminalOpenInput,
   type WorktreeSetupSnapshot,
@@ -1624,7 +1623,6 @@ export default function ChatView(props: ChatViewProps) {
   const markThreadVisited = useUiStateStore((store) => store.markThreadVisited);
   const settings = useEnvironmentSettings(environmentId);
   const [draftAgentWorkflowChoice, setDraftAgentWorkflowChoice] = useState("default");
-  const [draftAgentWorkspaceId, setDraftAgentWorkspaceId] = useState("");
   const setStickyComposerModelSelection = useComposerDraftStore(
     (store) => store.setStickyModelSelection,
   );
@@ -8609,9 +8607,12 @@ export default function ChatView(props: ChatViewProps) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        const projectAgentSettings = activeProject
+          ? settings.projectSettingsOverrides[activeProject.id]
+          : undefined;
         const workflowId =
           draftAgentWorkflowChoice === "default"
-            ? resolveDefaultAgentWorkflowId({ ...settings, workspaceId: draftAgentWorkspaceId })
+            ? (projectAgentSettings?.defaultAgentWorkflowId ?? settings.defaultAgentWorkflowId)
             : draftAgentWorkflowChoice || null;
         if (isLocalDraftThread && activeProject && workflowId) {
           const workflowStart = await startAgentWorkflowRun({
@@ -10245,22 +10246,13 @@ export default function ChatView(props: ChatViewProps) {
                       </div>
                     </div>
                   ) : null}
-                  {isDraftHeroState && settings.agentWorkflows.length > 0 ? (
+                  {isDraftHeroState &&
+                  (activeProject
+                    ? (settings.projectSettingsOverrides[activeProject.id]?.agentWorkflows ??
+                      settings.agentWorkflows)
+                    : settings.agentWorkflows
+                  ).length > 0 ? (
                     <label className="mb-2 flex items-center justify-end gap-2 text-xs text-muted-foreground">
-                      Workspace
-                      <select
-                        aria-label="Agent workspace for this chat"
-                        className="h-8 max-w-40 rounded-md border border-input bg-background px-2 text-xs"
-                        value={draftAgentWorkspaceId}
-                        onChange={(event) => setDraftAgentWorkspaceId(event.target.value)}
-                      >
-                        <option value="">Default workspace</option>
-                        {settings.agentWorkspaces.map((workspace) => (
-                          <option key={workspace.id} value={workspace.id}>
-                            {workspace.name}
-                          </option>
-                        ))}
-                      </select>
                       Agent team
                       <select
                         aria-label="Agent team for this chat"
@@ -10270,7 +10262,11 @@ export default function ChatView(props: ChatViewProps) {
                       >
                         <option value="default">Default team</option>
                         <option value="">No team</option>
-                        {settings.agentWorkflows.map((workflow) => (
+                        {(activeProject
+                          ? (settings.projectSettingsOverrides[activeProject.id]?.agentWorkflows ??
+                            settings.agentWorkflows)
+                          : settings.agentWorkflows
+                        ).map((workflow) => (
                           <option key={workflow.id} value={workflow.id}>
                             {workflow.name}
                           </option>

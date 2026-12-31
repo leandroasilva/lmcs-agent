@@ -20,6 +20,47 @@ const projectId = ProjectId.make("project-a");
 const otherProjectId = ProjectId.make("project-b");
 
 describe("resolveProjectSettings", () => {
+  it("resolves agent profiles, workflows, and defaults independently per project", () => {
+    const globalWorkflow = {
+      id: "global-team",
+      name: "Global",
+      description: "",
+      trigger: "manual" as const,
+      enabled: true,
+      steps: [{ id: "run", name: "Run", agentProfileId: "global-agent", task: "Run" }],
+    };
+    const projectWorkflow = {
+      ...globalWorkflow,
+      id: "project-team",
+      name: "Project team",
+      steps: [{ id: "run-project", name: "Run", agentProfileId: "project-agent", task: "Run" }],
+    };
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      agentProfiles: [
+        { id: "global-agent", name: "Global", description: "", instructions: "Global" },
+      ],
+      agentWorkflows: [globalWorkflow],
+      defaultAgentWorkflowId: "global-team",
+      projectSettingsOverrides: {
+        [projectId]: {
+          agentProfiles: [
+            { id: "project-agent", name: "Project", description: "", instructions: "Project" },
+          ],
+          agentWorkflows: [projectWorkflow],
+          defaultAgentWorkflowId: "project-team",
+        },
+      },
+    };
+    const project = resolveProjectSettings(settings, projectId).settings;
+    expect(project.agentProfiles[0]?.id).toBe("project-agent");
+    expect(project.agentWorkflows[0]?.id).toBe("project-team");
+    expect(project.defaultAgentWorkflowId).toBe("project-team");
+    expect(resolveProjectSettings(settings, otherProjectId).settings.agentWorkflows[0]?.id).toBe(
+      "global-team",
+    );
+  });
+
   it("inherits every scopable key when the project has no overrides", () => {
     const resolved = resolveProjectSettings(DEFAULT_SERVER_SETTINGS, projectId);
     expect(resolved.settings).toBe(DEFAULT_SERVER_SETTINGS);

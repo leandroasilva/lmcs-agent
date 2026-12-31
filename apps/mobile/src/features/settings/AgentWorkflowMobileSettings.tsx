@@ -5,6 +5,7 @@ import {
   type AgentProfile,
   type AgentWorkflow,
   type AgentWorkflowStep,
+  type ModelSelection,
   type ProviderOptionDescriptor,
   type ServerProvider,
   type ServerSettings,
@@ -243,6 +244,7 @@ export function AgentWorkflowMobileSettings(props: {
             key={workflow.id}
             workflow={workflow}
             profiles={agentProfiles}
+            providers={props.providers}
             disabled={props.disabled}
             separated={index > 0 || settings.agentProfiles.length === 0}
             onChange={(update) => updateWorkflow(workflow.id, update)}
@@ -461,6 +463,7 @@ function AgentProfileCard(props: {
 function AgentWorkflowCard(props: {
   readonly workflow: AgentWorkflow;
   readonly profiles: ReadonlyArray<AgentProfile>;
+  readonly providers: ReadonlyArray<ServerProvider>;
   readonly disabled: boolean;
   readonly separated: boolean;
   readonly onChange: (update: (workflow: AgentWorkflow) => AgentWorkflow) => void;
@@ -494,11 +497,33 @@ function AgentWorkflowCard(props: {
       />
       {props.workflow.steps.map((step) => {
         const profile = props.profiles.find((item) => item.id === step.agentProfileId);
+        const inheritedModelSelection =
+          profile?.modelSelection ??
+          (profile?.providerInstanceId && profile.model
+            ? { instanceId: profile.providerInstanceId, model: profile.model }
+            : undefined);
         return (
           <WorkflowStepCard
             key={step.id}
             step={step}
             profileName={profile?.name ?? "?"}
+            modelName={
+              profile?.modelSelection?.model ??
+              profile?.model ??
+              t("settings.serverControls.agentModel")
+            }
+            modelSelection={step.modelSelection ?? inheritedModelSelection}
+            modelOptions={props.providers.flatMap((provider) =>
+              provider.models.map((model) => ({
+                instanceId: provider.instanceId,
+                providerName: provider.displayName ?? provider.driverKind,
+                model: model.slug,
+                modelName: model.name ?? model.slug,
+              })),
+            )}
+            onChangeModelSelection={(modelSelection) =>
+              updateStep(step.id, (current) => ({ ...current, modelSelection }))
+            }
             disabled={props.disabled}
             profilesCanCycle={props.profiles.length > 1}
             onCycleProfile={() => cycleProfile(step)}
@@ -635,6 +660,15 @@ function AgentModelOption(props: {
 function WorkflowStepCard(props: {
   readonly step: AgentWorkflowStep;
   readonly profileName: string;
+  readonly modelName: string;
+  readonly modelSelection: ModelSelection | undefined;
+  readonly modelOptions: ReadonlyArray<{
+    readonly instanceId: ModelSelection["instanceId"];
+    readonly providerName: string;
+    readonly model: string;
+    readonly modelName: string;
+  }>;
+  readonly onChangeModelSelection: (selection: ModelSelection) => void;
   readonly disabled: boolean;
   readonly profilesCanCycle: boolean;
   readonly onCycleProfile: () => void;
@@ -642,6 +676,7 @@ function WorkflowStepCard(props: {
 }) {
   const { t } = useTranslation();
   const [task, setTask] = useState(props.step.task);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   useEffect(() => setTask(props.step.task), [props.step.task]);
   return (
     <View className="gap-1 rounded-xl bg-subtle p-3">
@@ -655,7 +690,7 @@ function WorkflowStepCard(props: {
         onPress={props.onCycleProfile}
       >
         <Text className="text-sm text-foreground">
-          {t("settings.serverControls.workflowAgent", { name: props.profileName })}
+          {props.profileName} · {props.modelName}
         </Text>
         <SymbolView
           name="chevron.right"
@@ -664,6 +699,46 @@ function WorkflowStepCard(props: {
           type="monochrome"
         />
       </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${t("settings.serverControls.agentModel")}: ${props.modelName}`}
+        disabled={props.disabled || props.modelOptions.length === 0}
+        className="rounded-lg border border-input-border bg-input px-3 py-2.5"
+        onPress={() => setModelPickerOpen((open) => !open)}
+      >
+        <Text className="text-sm text-foreground">
+          {props.modelSelection
+            ? `${props.modelOptions.find((option) => option.instanceId === props.modelSelection?.instanceId && option.model === props.modelSelection?.model)?.providerName ?? "Provider"} · ${props.modelName}`
+            : props.modelName}
+        </Text>
+      </Pressable>
+      {modelPickerOpen ? (
+        <View className="max-h-56 gap-1 rounded-xl border border-border bg-surface p-2">
+          {props.modelOptions.map((option) => (
+            <Pressable
+              key={`${option.instanceId}:${option.model}`}
+              accessibilityRole="button"
+              accessibilityState={{
+                selected:
+                  props.modelSelection?.instanceId === option.instanceId &&
+                  props.modelSelection.model === option.model,
+              }}
+              className="rounded-lg px-3 py-2 active:bg-subtle"
+              onPress={() => {
+                props.onChangeModelSelection({
+                  instanceId: option.instanceId,
+                  model: option.model,
+                });
+                setModelPickerOpen(false);
+              }}
+            >
+              <Text className="text-sm text-foreground">
+                {option.providerName} · {option.modelName}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       <AppTextInput
         accessibilityLabel={t("settings.serverControls.workflowTask", { name: props.step.name })}
         value={task}
