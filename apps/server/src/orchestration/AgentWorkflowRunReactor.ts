@@ -72,8 +72,8 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
   type WorkItem =
     | { readonly type: "run"; readonly run: AgentWorkflowRun }
     | {
-        readonly type: "thread.settled";
-        readonly event: Extract<OrchestrationEvent, { type: "thread.settled" }>;
+        readonly type: "thread.finished";
+        readonly threadId: ThreadId;
       };
   let offerWork: ((item: WorkItem) => Effect.Effect<void>) | null = null;
   const offer = (item: WorkItem) => offerWork?.(item) ?? Effect.void;
@@ -272,7 +272,10 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
     Effect.gen(function* () {
       const step = run.steps[index];
       if (!step) return Option.none<AgentWorkflowRun>();
-      if (thread.latestTurn?.state === "error") {
+      if (thread.latestTurn?.state !== "completed" && thread.latestTurn?.state !== "error") {
+        return Option.none<AgentWorkflowRun>();
+      }
+      if (thread.latestTurn.state === "error") {
         yield* failStep(run, step.id, "The provider reported an error in this workflow step.");
         return Option.none<AgentWorkflowRun>();
       }
@@ -302,14 +305,14 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       return next;
     });
 
-  const processThreadSettled = (event: Extract<OrchestrationEvent, { type: "thread.settled" }>) =>
+  const processThreadFinished = (threadId: ThreadId) =>
     Effect.gen(function* () {
       for (const run of currentRuns.values()) {
         if (run.status !== "running" || run.currentStepIndex === null) continue;
         const index = run.currentStepIndex;
         const step = run.steps[index];
-        if (step?.threadId !== event.payload.threadId) continue;
-        const detail = yield* snapshots.getThreadDetailSnapshot(event.payload.threadId);
+        if (step?.threadId !== threadId) continue;
+        const detail = yield* snapshots.getThreadDetailSnapshot(threadId);
         if (Option.isSome(detail)) {
           const next = yield* finishStepFromThread(run, index, detail.value.thread);
           if (Option.isSome(next)) yield* offer({ type: "run", run: next.value });
@@ -326,7 +329,7 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
         const next = yield* processRun(item.run);
         if (Option.isSome(next)) yield* offer({ type: "run", run: next.value });
       } else {
-        yield* processThreadSettled(item.event);
+        yield* processThreadFinished(item.threadId);
       }
     }).pipe(
       Effect.catchCause((cause) =>
@@ -386,8 +389,12 @@ const makeAgentWorkflowRunReactor = Effect.gen(function* () {
       currentRuns.set(event.payload.id, event.payload);
       return Effect.void;
     }
-    if (event.type === "thread.settled") {
-      return offer({ type: "thread.settled", event });
+    if (
+      event.type === "thread.settled" ||
+      event.type === "thread.turn-diff-completed" ||
+      event.type === "thread.session-set"
+    ) {
+      return offer({ type: "thread.finished", threadId: event.payload.threadId });
     }
     return Effect.void;
   };
