@@ -13,6 +13,7 @@ import {
 import {
   type ArchiveThreadInput,
   type CreateThreadInput,
+  type AppendThreadMessageInput,
   type DeleteThreadInput,
   type InterruptThreadTurnInput,
   type LinkThreadPullRequestInput,
@@ -38,6 +39,7 @@ import {
   type UpdateThreadMetadataInput,
   archiveThread,
   createThread,
+  appendThreadMessage,
   deleteThread,
   interruptThreadTurn,
   linkThreadPullRequest,
@@ -65,6 +67,7 @@ import {
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 
 export type {
+  AppendThreadMessageInput,
   ArchiveThreadInput,
   CreateThreadInput,
   DeleteThreadInput,
@@ -106,6 +109,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     create: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:create",
       execute: (input: CreateThreadInput) => createThread(input),
+      scheduler,
+      concurrency,
+    }),
+    appendMessage: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:append-message",
+      execute: (input: AppendThreadMessageInput) => appendThreadMessage(input),
       scheduler,
       concurrency,
     }),

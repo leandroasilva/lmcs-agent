@@ -1540,6 +1540,9 @@ export default function ChatView(props: ChatViewProps) {
   const startThreadTurn = useAtomCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
+  const appendThreadMessage = useAtomCommand(threadEnvironment.appendMessage, {
+    reportFailure: false,
+  });
   const startAgentWorkflowRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
     reportFailure: false,
   });
@@ -8535,50 +8538,110 @@ export default function ChatView(props: ChatViewProps) {
       if (backgroundThreadRef) {
         beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       }
-      const startPromise = startThreadTurn({
-        environmentId,
-        input: {
-          threadId: threadIdForSend,
-          message: {
-            messageId: messageIdForSend,
-            role: "user",
-            text: outgoingMessageText,
-            attachments: turnAttachmentsResult.value,
-            ...(() => {
-              const context = buildOutgoingMessageContext(
-                turnAttachmentsResult.value.map((attachment, index) =>
-                  "id" in attachment && attachment.id !== undefined
-                    ? attachment.id
-                    : composerAttachmentsSnapshot[index]!.id,
-                ),
+      const projectAgentSettings = settings.projectSettingsOverrides[activeProject.id];
+      const workflowIdForSend =
+        draftAgentWorkflowChoice === "default"
+          ? projectAgentSettings?.defaultAgentWorkflowId !== undefined
+            ? projectAgentSettings.defaultAgentWorkflowId
+            : settings.defaultAgentWorkflowId
+          : draftAgentWorkflowChoice || null;
+      const configuredWorkflow = (
+        projectAgentSettings?.agentWorkflows ?? settings.agentWorkflows
+      ).find((item) => item.id === workflowIdForSend && item.enabled);
+      const startPromise = configuredWorkflow
+        ? (async () => {
+            if (isLocalDraftThread) {
+              const plan =
+                configuredWorkflow.steps.find((step) => step.role === "plan") ??
+                configuredWorkflow.steps[0];
+              const profile = (projectAgentSettings?.agentProfiles ?? settings.agentProfiles).find(
+                (item) => item.id === plan?.agentProfileId,
               );
-              if (context === undefined) return {};
-              // Read the capability at dispatch time: the upload and persistence
-              // awaits above can span a server reconnect that changes it. Servers
-              // from before inline context drop the records and forward the links
-              // as literal text, so their turns carry the payload the legacy way.
-              const supportsInlineMessageContext =
-                appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment
-                  .capabilities.inlineMessageContext === true;
-              if (!supportsInlineMessageContext) {
-                return {
-                  text: serializeLegacyContextMessage({
-                    text: outgoingMessageText,
-                    records: context.records,
-                  }),
-                };
-              }
-              return { context };
-            })(),
-          },
-          modelSelection: ctxSelectedModelSelection,
-          titleSeed: title,
-          runtimeMode,
-          interactionMode: sendInteractionMode,
-          ...(bootstrap ? { bootstrap } : {}),
-          createdAt: messageCreatedAt,
-        },
-      });
+              const planModel =
+                plan?.modelSelection ?? profile?.modelSelection ?? threadCreateModelSelection;
+              const created = await createThread({
+                environmentId,
+                input: {
+                  threadId: threadIdForSend,
+                  projectId: activeProject.id,
+                  title,
+                  modelSelection: planModel,
+                  runtimeMode,
+                  interactionMode: sendInteractionMode,
+                  branch: activeThreadBranch,
+                  worktreePath: activeThread.worktreePath,
+                  createdAt: messageCreatedAt,
+                },
+              });
+              if (created._tag === "Failure") return created;
+            }
+            const appended = await appendThreadMessage({
+              environmentId,
+              input: {
+                threadId: threadIdForSend,
+                message: {
+                  messageId: messageIdForSend,
+                  text: outgoingMessageText,
+                  attachments: turnAttachmentsResult.value,
+                },
+                createdAt: messageCreatedAt,
+              },
+            });
+            if (appended._tag === "Failure") return appended;
+            return startAgentWorkflowRun({
+              environmentId,
+              input: {
+                projectId: activeProject.id,
+                workflowId: configuredWorkflow.id,
+                runId: `chat-${threadIdForSend}-${messageIdForSend}`,
+                request: trimmed.slice(0, 32_000),
+              },
+            });
+          })()
+        : startThreadTurn({
+            environmentId,
+            input: {
+              threadId: threadIdForSend,
+              message: {
+                messageId: messageIdForSend,
+                role: "user",
+                text: outgoingMessageText,
+                attachments: turnAttachmentsResult.value,
+                ...(() => {
+                  const context = buildOutgoingMessageContext(
+                    turnAttachmentsResult.value.map((attachment, index) =>
+                      "id" in attachment && attachment.id !== undefined
+                        ? attachment.id
+                        : composerAttachmentsSnapshot[index]!.id,
+                    ),
+                  );
+                  if (context === undefined) return {};
+                  // Read the capability at dispatch time: the upload and persistence
+                  // awaits above can span a server reconnect that changes it. Servers
+                  // from before inline context drop the records and forward the links
+                  // as literal text, so their turns carry the payload the legacy way.
+                  const supportsInlineMessageContext =
+                    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)
+                      ?.environment.capabilities.inlineMessageContext === true;
+                  if (!supportsInlineMessageContext) {
+                    return {
+                      text: serializeLegacyContextMessage({
+                        text: outgoingMessageText,
+                        records: context.records,
+                      }),
+                    };
+                  }
+                  return { context };
+                })(),
+              },
+              modelSelection: ctxSelectedModelSelection,
+              titleSeed: title,
+              runtimeMode,
+              interactionMode: sendInteractionMode,
+              ...(bootstrap ? { bootstrap } : {}),
+              createdAt: messageCreatedAt,
+            },
+          });
       if (backgroundThreadRef) {
         markPromotedDraftThreadByRef(backgroundThreadRef);
         try {
@@ -8608,30 +8671,6 @@ export default function ChatView(props: ChatViewProps) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        const projectAgentSettings = activeProject
-          ? settings.projectSettingsOverrides[activeProject.id]
-          : undefined;
-        const workflowId =
-          draftAgentWorkflowChoice === "default"
-            ? (projectAgentSettings?.defaultAgentWorkflowId ?? settings.defaultAgentWorkflowId)
-            : draftAgentWorkflowChoice || null;
-        if (isLocalDraftThread && activeProject && workflowId) {
-          const workflowStart = await startAgentWorkflowRun({
-            environmentId,
-            input: {
-              projectId: activeProject.id,
-              workflowId,
-              runId: `chat-${threadIdForSend}`,
-              request: trimmed.slice(0, 32_000),
-            },
-          });
-          if (workflowStart._tag === "Failure") {
-            setThreadError(
-              threadIdForSend,
-              "The chat started, but its configured agent steps could not be started.",
-            );
-          }
-        }
         // The turn is under way and will spend quota, so that thread's limits
         // snapshot is stale. Uploads may have outlasted a navigation, so only
         // the sending thread's panel clears.
@@ -10296,6 +10335,18 @@ export default function ChatView(props: ChatViewProps) {
                       <ComposerSurface.Host>
                         <div ref={attachDraftHeroComposerAnchorRef} className="relative z-10">
                           <ChatComposer
+                            agentWorkflowEnabled={(() => {
+                              if (!activeProject) return false;
+                              const scoped = settings.projectSettingsOverrides[activeProject.id];
+                              const id =
+                                draftAgentWorkflowChoice === "default"
+                                  ? (scoped?.defaultAgentWorkflowId ??
+                                    settings.defaultAgentWorkflowId)
+                                  : draftAgentWorkflowChoice || null;
+                              return !!(scoped?.agentWorkflows ?? settings.agentWorkflows).find(
+                                (item) => item.id === id && item.enabled,
+                              );
+                            })()}
                             multipleModelSelections={multipleModelSelections}
                             supportsMultipleModels={
                               serverConfig?.environment.capabilities.requiredWorktreeBootstrap ===

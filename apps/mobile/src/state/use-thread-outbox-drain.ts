@@ -17,7 +17,10 @@ import { Alert } from "react-native";
 import { translateDynamic } from "../i18n";
 import { createDebugLogger } from "../lib/debugLog";
 import { scopedThreadKey } from "../lib/scopedEntities";
-import { buildProjectThreadStartTurnInput } from "../lib/projectThreadStartTurn";
+import {
+  buildProjectThreadStartTurnInput,
+  deriveThreadTitleFromPrompt,
+} from "../lib/projectThreadStartTurn";
 import { serializeComposerMessageForServer, uploadedComposerContext } from "../lib/composerContext";
 import { prepareTurnAttachments, type PreparedTurnAttachments } from "../lib/attachmentUpload";
 import { randomHex } from "../lib/uuid";
@@ -630,6 +633,10 @@ async function preserveUploadedAttachmentsForEditor(
 
 export function useThreadOutboxDrain(): void {
   const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const createThread = useAtomCommand(threadEnvironment.create, { reportFailure: false });
+  const appendThreadMessage = useAtomCommand(threadEnvironment.appendMessage, {
+    reportFailure: false,
+  });
   const startAgentWorkflowRun = useAtomCommand(projectEnvironment.startAgentWorkflowRun, {
     reportFailure: false,
   });
@@ -1003,7 +1010,10 @@ export function useThreadOutboxDrain(): void {
         serverEnvironment.configValueAtom(queuedMessage.environmentId),
       );
       if (!currentConfig) return false;
-      if (isModelSelectionUnavailable(currentConfig, settings.modelSelection)) {
+      if (
+        !creation.agentWorkflowId &&
+        isModelSelectionUnavailable(currentConfig, settings.modelSelection)
+      ) {
         return restoreQueuedMessage(
           persistedMessage,
           "Codex model unavailable. Set it up on web or desktop, or choose another model.",
@@ -1014,37 +1024,95 @@ export function useThreadOutboxDrain(): void {
         settings,
         currentConfig.providers,
       );
-      const deliveryResult = await startTurn({
-        environmentId: queuedMessage.environmentId,
-        input: buildProjectThreadStartTurnInput({
-          projectId: creation.projectId,
-          projectCwd,
-          threadId: queuedMessage.threadId,
-          commandId: queuedMessage.commandId,
-          messageId: queuedMessage.messageId,
-          createdAt: queuedMessage.createdAt,
-          ...serializeComposerMessageForServer(
-            queuedMessage.text.trim(),
-            uploadedComposerContext(
-              queuedMessage.context,
-              queuedMessage.attachments,
-              prepared.attachments,
-            ),
-            currentConfig.environment.capabilities.inlineMessageContext === true,
-          ),
-          uploadedAttachments: prepared.attachments,
-          modelSelection: sendSettings.modelSelection,
-          runtimeMode: sendSettings.runtimeMode,
-          interactionMode: sendSettings.interactionMode,
-          workspaceMode: creation.workspaceMode,
-          branch: creation.branch,
-          worktreePath: creation.worktreePath,
-          ...(creation.agentProfileId ? { agentProfileId: creation.agentProfileId } : {}),
-          ...(creation.agentInstructions ? { agentInstructions: creation.agentInstructions } : {}),
-          startFromOrigin: creation.startFromOrigin ?? false,
-          worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
-        }),
-      });
+      const deliveryResult = creation.agentWorkflowId
+        ? await (async () => {
+            const projectSettings =
+              currentConfig.settings.projectSettingsOverrides[creation.projectId];
+            const workflow = (
+              projectSettings?.agentWorkflows ?? currentConfig.settings.agentWorkflows
+            ).find((item) => item.id === creation.agentWorkflowId && item.enabled);
+            const plan = workflow?.steps.find((item) => item.role === "plan") ?? workflow?.steps[0];
+            const profile = (
+              projectSettings?.agentProfiles ?? currentConfig.settings.agentProfiles
+            ).find((item) => item.id === plan?.agentProfileId);
+            const modelSelection =
+              plan?.modelSelection ?? profile?.modelSelection ?? sendSettings.modelSelection;
+            const created = await createThread({
+              environmentId: queuedMessage.environmentId,
+              input: {
+                commandId: CommandId.make(`${queuedMessage.commandId}:workflow-create`),
+                createdAt: queuedMessage.createdAt,
+                threadId: queuedMessage.threadId,
+                projectId: creation.projectId,
+                title: deriveThreadTitleFromPrompt(queuedMessage.text.trim()),
+                modelSelection,
+                runtimeMode: sendSettings.runtimeMode,
+                interactionMode: sendSettings.interactionMode,
+                branch: creation.branch,
+                worktreePath: creation.worktreePath,
+              },
+            });
+            if (created._tag === "Failure") return created;
+            const serialized = serializeComposerMessageForServer(
+              queuedMessage.text.trim(),
+              uploadedComposerContext(
+                queuedMessage.context,
+                queuedMessage.attachments,
+                prepared.attachments,
+              ),
+              currentConfig.environment.capabilities.inlineMessageContext === true,
+            );
+            return appendThreadMessage({
+              environmentId: queuedMessage.environmentId,
+              input: {
+                commandId: CommandId.make(`${queuedMessage.commandId}:workflow-message`),
+                createdAt: queuedMessage.createdAt,
+                threadId: queuedMessage.threadId,
+                message: {
+                  messageId: queuedMessage.messageId,
+                  text: serialized.text,
+                  attachments: prepared.attachments.map((attachment, index) => ({
+                    ...attachment,
+                    id: attachment.id ?? queuedMessage.attachments[index]?.id ?? randomHex(8),
+                  })),
+                  ...(serialized.context ? { context: serialized.context } : {}),
+                },
+              },
+            });
+          })()
+        : await startTurn({
+            environmentId: queuedMessage.environmentId,
+            input: buildProjectThreadStartTurnInput({
+              projectId: creation.projectId,
+              projectCwd,
+              threadId: queuedMessage.threadId,
+              commandId: queuedMessage.commandId,
+              messageId: queuedMessage.messageId,
+              createdAt: queuedMessage.createdAt,
+              ...serializeComposerMessageForServer(
+                queuedMessage.text.trim(),
+                uploadedComposerContext(
+                  queuedMessage.context,
+                  queuedMessage.attachments,
+                  prepared.attachments,
+                ),
+                currentConfig.environment.capabilities.inlineMessageContext === true,
+              ),
+              uploadedAttachments: prepared.attachments,
+              modelSelection: sendSettings.modelSelection,
+              runtimeMode: sendSettings.runtimeMode,
+              interactionMode: sendSettings.interactionMode,
+              workspaceMode: creation.workspaceMode,
+              branch: creation.branch,
+              worktreePath: creation.worktreePath,
+              ...(creation.agentProfileId ? { agentProfileId: creation.agentProfileId } : {}),
+              ...(creation.agentInstructions
+                ? { agentInstructions: creation.agentInstructions }
+                : {}),
+              startFromOrigin: creation.startFromOrigin ?? false,
+              worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
+            }),
+          });
       const { reportFailure } = makeDeliveryHelpers(queuedMessage);
       const failure = reportFailure(deliveryResult, "start-turn");
       if (failure?.action === "retry") {
@@ -1059,37 +1127,14 @@ export function useThreadOutboxDrain(): void {
           input: {
             projectId: creation.projectId,
             workflowId: creation.agentWorkflowId,
-            runId: `chat-${queuedMessage.threadId}`,
+            runId: `chat-${queuedMessage.threadId}-${queuedMessage.messageId}`,
             request: queuedMessage.text.trim().slice(0, 32_000),
           },
         });
         const workflowFailure = reportFailure(workflowResult, "workflow-start");
         if (workflowFailure?.action === "retry") return false;
-        if (
-          (workflowFailure?.action === "skip-workflow" || workflowFailure?.action === "restore") &&
-          persistedMessage.creation?.agentWorkflowId
-        ) {
-          const { agentWorkflowId: _failedWorkflowId, ...creationWithoutWorkflow } =
-            persistedMessage.creation;
-          const messageWithoutWorkflow = {
-            ...persistedMessage,
-            creation: creationWithoutWorkflow,
-          };
-          if (!(await updateThreadOutboxMessage(messageWithoutWorkflow, deliveryRevision))) {
-            return false;
-          }
-          persistedMessage = messageWithoutWorkflow;
-          deliveryRevision = threadOutboxRevision(persistedMessage.messageId);
-          Alert.alert(
-            translateDynamic(
-              "settings.serverControls.workflowStartFailedTitle",
-              "Agent team could not start",
-            ),
-            translateDynamic(
-              "settings.serverControls.workflowStartFailedBody",
-              "The task started, but its agent team could not be started. You can try the team again from Settings.",
-            ),
-          );
+        if (workflowFailure?.action === "skip-workflow" || workflowFailure?.action === "restore") {
+          return restoreQueuedMessage(persistedMessage, workflowFailure.message);
         }
       }
       // Recorded before the queue entry goes so the thread screen never sees a
@@ -1113,6 +1158,8 @@ export function useThreadOutboxDrain(): void {
       makeDeliveryHelpers,
       restoreQueuedMessage,
       startAgentWorkflowRun,
+      createThread,
+      appendThreadMessage,
       startTurn,
       updateThreadOutboxMessage,
     ],

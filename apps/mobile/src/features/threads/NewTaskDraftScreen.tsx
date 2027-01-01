@@ -1289,9 +1289,11 @@ export function NewTaskDraftScreen(props: {
             selectedEnvironmentServerConfig?.settings.agentWorkflows
           )?.find(
             (workflow) =>
+              workflow.enabled &&
               workflow.id ===
-              (projectAgentSettings?.defaultAgentWorkflowId ??
-                selectedEnvironmentServerConfig?.settings.defaultAgentWorkflowId),
+                (projectAgentSettings?.defaultAgentWorkflowId !== undefined
+                  ? projectAgentSettings.defaultAgentWorkflowId
+                  : selectedEnvironmentServerConfig?.settings.defaultAgentWorkflowId),
           )?.id
         : (
             projectAgentSettings?.agentWorkflows ??
@@ -1495,11 +1497,14 @@ export function NewTaskDraftScreen(props: {
   const selectedWorkflowId =
     agentWorkflowChoice === "default"
       ? selectedEnvironmentServerConfig
-        ? (projectAgentSettings?.defaultAgentWorkflowId ??
-          selectedEnvironmentServerConfig.settings.defaultAgentWorkflowId)
+        ? projectAgentSettings?.defaultAgentWorkflowId !== undefined
+          ? projectAgentSettings.defaultAgentWorkflowId
+          : selectedEnvironmentServerConfig.settings.defaultAgentWorkflowId
         : undefined
       : agentWorkflowChoice || undefined;
-  const selectedWorkflow = agentWorkflows.find((workflow) => workflow.id === selectedWorkflowId);
+  const selectedWorkflow = agentWorkflows.find(
+    (workflow) => workflow.id === selectedWorkflowId && workflow.enabled,
+  );
   const selectedWorkflowLabel =
     agentWorkflowChoice === "default"
       ? selectedWorkflow
@@ -1776,20 +1781,24 @@ export function NewTaskDraftScreen(props: {
                   />
                   <View className="min-w-0 flex-1 flex-row items-center justify-end gap-2">
                     <View className="min-w-0 shrink">
-                      <ComposerInlineControl
-                        accessibilityLabel="Model and reasoning settings"
-                        disabled={isComposerInteractionLocked}
-                        emphasized
-                        renderIcon={(size) => (
-                          <ProviderIcon
-                            provider={flow.selectedModelOption?.providerDriver}
-                            size={size}
-                          />
-                        )}
-                        label={flow.selectedModelOption?.label ?? "Choose model"}
-                        maxWidth="100%"
-                        onPress={settingsSheetPresentation.open}
-                      />
+                      {selectedWorkflow ? (
+                        <Text className="text-xs text-foreground-muted">Etapas dos agentes</Text>
+                      ) : (
+                        <ComposerInlineControl
+                          accessibilityLabel="Model and reasoning settings"
+                          disabled={isComposerInteractionLocked}
+                          emphasized
+                          renderIcon={(size) => (
+                            <ProviderIcon
+                              provider={flow.selectedModelOption?.providerDriver}
+                              size={size}
+                            />
+                          )}
+                          label={flow.selectedModelOption?.label ?? "Choose model"}
+                          maxWidth="100%"
+                          onPress={settingsSheetPresentation.open}
+                        />
+                      )}
                     </View>
                     {flow.planModeEnabled ? (
                       <ComposerInlineControl
