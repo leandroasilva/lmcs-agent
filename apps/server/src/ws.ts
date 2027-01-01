@@ -2061,12 +2061,43 @@ const makeWsRpcLayer = (
                     message: "The selected workflow is unavailable.",
                   });
                 }
+                const origin = startCommand.originThreadId
+                  ? yield* projectionSnapshotQuery.getThreadDetailSnapshot(
+                      startCommand.originThreadId,
+                    )
+                  : Option.none();
+                const priorMessages =
+                  Option.isSome(origin) && origin.value.thread.projectId === startCommand.projectId
+                    ? origin.value.thread.messages
+                        .filter(
+                          (message) =>
+                            (message.role === "user" || message.role === "assistant") &&
+                            message.text.trim(),
+                        )
+                        .slice(-12)
+                        .filter(
+                          (message, index, messages) =>
+                            index !== messages.length - 1 ||
+                            message.role !== "user" ||
+                            message.text.trim() !== startCommand.request?.trim(),
+                        )
+                        .map(
+                          (message) =>
+                            `${message.role === "user" ? "User" : "Assistant"}: ${message.text.trim().slice(0, 3_000)}`,
+                        )
+                        .join("\n\n")
+                    : "";
+                const requestWithContext = priorMessages
+                  ? `Conversation context:\n${priorMessages.slice(-24_000)}\n\nCurrent request:\n${startCommand.request ?? ""}`.slice(
+                      -32_000,
+                    )
+                  : startCommand.request;
                 const prepared = prepareAgentWorkflowRun({
                   id: startCommand.runId,
                   projectId: startCommand.projectId,
                   workflow,
                   agentProfiles: settings.agentProfiles,
-                  ...(startCommand.request ? { request: startCommand.request } : {}),
+                  ...(requestWithContext ? { request: requestWithContext } : {}),
                   createdAt: startCommand.createdAt,
                 });
                 if (!prepared.ok) {

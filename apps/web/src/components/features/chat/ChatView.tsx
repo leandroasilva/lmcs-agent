@@ -8593,6 +8593,7 @@ export default function ChatView(props: ChatViewProps) {
               input: {
                 projectId: activeProject.id,
                 workflowId: configuredWorkflow.id,
+                originThreadId: threadIdForSend,
                 runId: `chat-${threadIdForSend}-${messageIdForSend}`,
                 request: trimmed.slice(0, 32_000),
               },
