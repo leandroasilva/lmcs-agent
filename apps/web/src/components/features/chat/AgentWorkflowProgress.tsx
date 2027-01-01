@@ -69,7 +69,8 @@ export function AgentWorkflowProgress({
     .filter(
       (item) =>
         item.projectId === projectId &&
-        (item.id === `chat-${threadId}` || item.steps.some((step) => step.threadId === threadId)),
+        (item.id.startsWith(`chat-${threadId}-`) ||
+          item.steps.some((step) => step.threadId === threadId)),
     )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   if (!run) return null;
@@ -98,6 +99,12 @@ export function AgentWorkflowProgress({
               </span>
             ) : null}
             {step.error ? <p className="text-destructive">{step.error}</p> : null}
+            {step.status === "succeeded" && step.output ? (
+              <details className="mt-1 max-w-lg">
+                <summary className="cursor-pointer text-muted-foreground">Ver resultado</summary>
+                <p className="mt-1 whitespace-pre-wrap text-foreground">{step.output}</p>
+              </details>
+            ) : null}
           </li>
         ))}
       </ol>
