@@ -1127,6 +1127,7 @@ export function useThreadOutboxDrain(): void {
           input: {
             projectId: creation.projectId,
             workflowId: creation.agentWorkflowId,
+            originThreadId: queuedMessage.threadId,
             runId: `chat-${queuedMessage.threadId}-${queuedMessage.messageId}`,
             request: queuedMessage.text.trim().slice(0, 32_000),
           },

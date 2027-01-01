@@ -815,7 +815,7 @@ function OpenCommandPaletteDialog(props: {
     }
   }, [activeThreadReferenceCopyTarget]);
   const projectOrder = useUiStateStore((store) => store.projectOrder);
-  const threads = useThreadShells();
+  const threads = useThreadShells().filter((thread) => !thread.id.startsWith("workflow-run:"));
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const {
     theme,
